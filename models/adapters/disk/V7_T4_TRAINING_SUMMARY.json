@@ -1,0 +1,32 @@
+{
+  "agent": "disk",
+  "version": "V7",
+  "model": "Qwen/Qwen3-8B",
+  "dataset": "disk_agent_v7",
+  "train_examples": 613,
+  "validation_examples": 500,
+  "train_format": "messages",
+  "train_roles": [
+    "system",
+    "user",
+    "assistant"
+  ],
+  "epochs": 3,
+  "physical_batch_size": 1,
+  "gradient_accumulation_steps": 4,
+  "effective_batch_size": 4,
+  "learning_rate": 0.0002,
+  "weight_decay": 0.01,
+  "warmup_steps": 30,
+  "max_length": 640,
+  "max_target_length": 320,
+  "lora_r": 16,
+  "lora_alpha": 32,
+  "lora_dropout": 0.05,
+  "quantization": "4-bit NF4 double quantization",
+  "optimizer": "paged_adamw_8bit",
+  "gpu": "Tesla T4",
+  "training_loss": 0.07818918205088093,
+  "global_step": 462,
+  "training_runtime": 5041.8708
+}

@@ -1,0 +1,20 @@
+From: security-notice@micros0ft-verify.example
+To: alice.bennett@acme-finance.example
+Subject: Immediate MFA Re-verification Required
+Date: Tue, 10 Nov 2026 10:02:15 +0000
+Authentication-Results: mx.acme-finance.example; spf=fail smtp.mailfrom=micros0ft-verify.example; dkim=fail
+Received: from relay99.bulletproof.example (203.0.113.77) by mx.acme-finance.example; Tue, 10 Nov 2026 10:02:14 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="PHISHBND"
+
+--PHISHBND
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Confirm your session at <a href="https://login.micros0ft-verify.example/oauth/token">Verify Account</a>.</p></body></html>
+--PHISHBND
+Content-Type: application/octet-stream; name="mfa_sync_launcher.vbs"
+Content-Disposition: attachment; filename="mfa_sync_launcher.vbs"
+Content-Transfer-Encoding: base64
+
+V1NjcmlwdC5FY2hvICJwaGlzaF9zdGFnZSI=
+--PHISHBND--

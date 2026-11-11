@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Large model weights & adapter binaries (never commit weights)
+models/adapters/**/*.safetensors
+models/adapters/**/*.bin
+models/adapters/**/*.pt
+models/base_models/
+*.safetensors
+*.gguf
+*.ckpt
+
+# Evidence custody & operational databases
+storage/
+*.db
+*.sqlite
+*.sqlite3
+*.E01
+*.Ex01
+*.raw
+*.mem
+*.vmem
+*.dmp
+*.pcap
+*.pcapng
+*.evtx
+*.pf
+
+# Environment & secrets
+.env
+.env.local
+backend/.env
+inference/.env
+
+# Frontend & Desktop
+frontend/node_modules/
+frontend/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# Logs & scratch
+logs/
+*.log
+

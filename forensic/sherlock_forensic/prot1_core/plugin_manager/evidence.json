@@ -1,0 +1,11 @@
+{
+    "case_id": "PRANAY DISK1",
+    "evidence": [
+         {
+            "evidence_id": "1",
+            "path": "C:/Users/saiki/Desktop/BTECH/ForensicAI/project/prot1-main/CFReDS001.E01",
+            "type": "disk",
+            "name": "disk"
+        }
+    ]
+}

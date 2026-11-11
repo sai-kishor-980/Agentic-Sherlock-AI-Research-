@@ -1,0 +1,15 @@
+{
+  "scenario": "unauthorized_access",
+  "expected_indicators": [
+    "jump-exfil.partner-external.example",
+    "198.51.100.200"
+  ],
+  "in_scope_domains": [
+    "network",
+    "logs",
+    "registry"
+  ],
+  "out_of_scope_agents": [
+    "memory_agent"
+  ]
+}

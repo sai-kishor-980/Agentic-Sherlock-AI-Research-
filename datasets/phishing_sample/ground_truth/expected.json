@@ -1,0 +1,25 @@
+{
+  "scenario": "phishing",
+  "expected_indicators": [
+    "security-notice@micros0ft-verify.example",
+    "login.micros0ft-verify.example",
+    "203.0.113.77",
+    "mfa_sync_launcher.vbs"
+  ],
+  "expected_correlation_types": [
+    "EMAIL_URL_TO_NETWORK"
+  ],
+  "expected_contradictions": [
+    "EMAIL_AUTHENTICATION_FAILURE"
+  ],
+  "in_scope_domains": [
+    "email",
+    "network",
+    "logs",
+    "disk"
+  ],
+  "out_of_scope_agents": [
+    "memory_agent",
+    "registry_agent"
+  ]
+}

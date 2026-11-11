@@ -1,0 +1,15 @@
+{
+  "scenario": "ransomware",
+  "expected_indicators": [
+    "c2-keydrop.darknet.example",
+    "198.51.100.99"
+  ],
+  "in_scope_domains": [
+    "network",
+    "registry"
+  ],
+  "out_of_scope_agents": [
+    "memory_agent",
+    "logs_agent"
+  ]
+}

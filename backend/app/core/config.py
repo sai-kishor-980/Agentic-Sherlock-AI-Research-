@@ -1,0 +1,81 @@
+from pathlib import Path
+from functools import lru_cache
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(PROJECT_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "Agentic Sherlock AI"
+    app_env: str = "development"
+    api_prefix: str = "/api/v1"
+
+    secret_key: str = Field(
+        default="dev-insecure-change-me-in-production-min-32-bytes",
+        min_length=16,
+    )
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 120
+
+    # Primary PostgreSQL DSN; local dev/tests may pass explicit sqlite:/// DSN
+    database_url: str = Field(
+        default=f"sqlite:///{(PROJECT_ROOT / 'storage' / 'agentic_sherlock.db').as_posix()}"
+    )
+
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = "sherlock_neo4j"
+    neo4j_database: str = "neo4j"
+
+    vector_backend: str = "chromadb"
+    chroma_persist_dir: Path = PROJECT_ROOT / "storage" / "chroma"
+    qdrant_url: str = "http://localhost:6333"
+
+    evidence_storage_root: Path = PROJECT_ROOT / "storage" / "evidence"
+    case_workspace_root: Path = PROJECT_ROOT / "storage" / "workspaces"
+    reports_storage_root: Path = PROJECT_ROOT / "storage" / "reports"
+
+    volatility3_path: Path = PROJECT_ROOT / "forensic" / "vendor" / "volatility3"
+
+    inference_default_provider: str = "local_gpu"
+    inference_local_gpu_url: str = "http://localhost:8010"
+    inference_colab_url: str = ""
+    inference_colab_api_key: str = ""
+    inference_prod_gpu_url: str = ""
+    inference_request_timeout_seconds: int = 120
+
+    model_adapters_root: Path = PROJECT_ROOT / "models" / "adapters"
+    model_registry_path: Path = PROJECT_ROOT / "models" / "registry" / "adapters.json"
+    qwen3_base_model: str = "Qwen/Qwen3-8B"
+    qwen25_network_base_model: str = "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"
+
+    cors_origins: list[str] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:1420",
+        "tauri://localhost",
+    ]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    settings = Settings()
+    for d in (
+        settings.evidence_storage_root,
+        settings.case_workspace_root,
+        settings.reports_storage_root,
+        settings.chroma_persist_dir,
+    ):
+        Path(d).mkdir(parents=True, exist_ok=True)
+    return settings
+

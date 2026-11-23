@@ -10,6 +10,8 @@ class AgentFinding(BaseModel):
     classification: Literal["ESTABLISHED_FACT", "AI_HYPOTHESIS"]
     supporting_artifact_ids: list[str] = Field(default_factory=list)
     supporting_evidence_ids: list[str] = Field(default_factory=list)
+    source_locator: Optional[str] = None
+    source_filename: Optional[str] = None
     entities: list[str] = Field(default_factory=list)
     timestamp: Optional[str] = None
     alternative_explanation: Optional[str] = None

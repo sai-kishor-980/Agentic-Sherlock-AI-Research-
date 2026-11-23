@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 import cytoscape from 'cytoscape'
+import { Sparkles } from 'lucide-react'
 
 interface GraphProps {
   nodes: any[]
   edges: any[]
+  onExplainXai?: (el: any) => void
 }
 
-export function CytoscapeGraph({ nodes, edges }: GraphProps) {
+export function CytoscapeGraph({ nodes, edges, onExplainXai }: GraphProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [selected, setSelected] = useState<any | null>(null)
   const [layoutName, setLayoutName] = useState<'cose' | 'breadthfirst' | 'circle'>('cose')
@@ -26,7 +28,7 @@ export function CytoscapeGraph({ nodes, edges }: GraphProps) {
           selector: 'node',
           style: {
             label: 'data(label)',
-            color: '#E4E4E7',
+            color: '#E2E8F0',
             'font-size': '9px',
             'font-family': 'JetBrains Mono, monospace',
             'text-valign': 'bottom',
@@ -40,39 +42,39 @@ export function CytoscapeGraph({ nodes, edges }: GraphProps) {
         },
         {
           selector: 'node[kind = "Case"]',
-          style: { 'background-color': '#6D28D9', 'border-color': '#A78BFA', width: 34, height: 34 },
+          style: { 'background-color': '#7C3AED', 'border-color': '#C4B5FD', width: 34, height: 34 },
         },
         {
           selector: 'node[kind = "Evidence"]',
-          style: { 'background-color': '#1D4ED8', 'border-color': '#60A5FA', width: 28, height: 28 },
+          style: { 'background-color': '#2563EB', 'border-color': '#93C5FD', width: 28, height: 28 },
         },
         {
           selector: 'node[kind = "Artifact"]',
-          style: { 'background-color': '#1F2937', 'border-color': '#9CA3AF', width: 20, height: 20 },
+          style: { 'background-color': '#334155', 'border-color': '#94A3B8', width: 20, height: 20 },
         },
         {
           selector: 'node[kind = "Entity"]',
-          style: { 'background-color': '#065F46', 'border-color': '#34D399', width: 22, height: 22 },
+          style: { 'background-color': '#059669', 'border-color': '#6EE7B7', width: 22, height: 22 },
         },
         {
           selector: 'edge',
           style: {
-            width: 1.4,
-            'line-color': '#3F3F52',
-            'target-arrow-color': '#3F3F52',
+            width: 1.5,
+            'line-color': '#475569',
+            'target-arrow-color': '#475569',
             'target-arrow-shape': 'triangle',
             'curve-style': 'bezier',
             label: 'data(relation)',
             'font-size': '7px',
-            color: '#A1A1AA',
+            color: '#94A3B8',
           },
         },
         {
           selector: 'edge[?causation_established]',
           style: {
-            width: 2.2,
-            'line-color': '#8B5CF6',
-            'target-arrow-color': '#8B5CF6',
+            width: 2.3,
+            'line-color': '#A855F7',
+            'target-arrow-color': '#A855F7',
           },
         },
         {
@@ -83,12 +85,56 @@ export function CytoscapeGraph({ nodes, edges }: GraphProps) {
             'target-arrow-color': '#F59E0B',
           },
         },
+        {
+          selector: '.dimmed',
+          style: {
+            opacity: 0.12,
+          },
+        },
+        {
+          selector: 'node.highlighted',
+          style: {
+            'border-width': 3.5,
+            'border-color': '#38BDF8',
+            opacity: 1,
+          },
+        },
+        {
+          selector: 'edge.highlighted',
+          style: {
+            width: 3.2,
+            'line-color': '#38BDF8',
+            'target-arrow-color': '#38BDF8',
+            opacity: 1,
+          },
+        },
       ],
       layout: { name: layoutName, animate: false } as any,
     })
 
-    cy.on('tap', 'node, edge', (evt) => {
-      setSelected(evt.target.data())
+    cy.on('tap', 'node', (evt) => {
+      const node = evt.target
+      setSelected(node.data())
+      cy.elements().removeClass('highlighted dimmed')
+      node.addClass('highlighted')
+      node.neighborhood().addClass('highlighted')
+      cy.elements().difference(node.neighborhood().union(node)).addClass('dimmed')
+    })
+
+    cy.on('tap', 'edge', (evt) => {
+      const edge = evt.target
+      setSelected(edge.data())
+      cy.elements().removeClass('highlighted dimmed')
+      edge.addClass('highlighted')
+      edge.connectedNodes().addClass('highlighted')
+      cy.elements().difference(edge.connectedNodes().union(edge)).addClass('dimmed')
+    })
+
+    cy.on('tap', (evt) => {
+      if (evt.target === cy) {
+        setSelected(null)
+        cy.elements().removeClass('highlighted dimmed')
+      }
     })
 
     return () => {
@@ -100,23 +146,23 @@ export function CytoscapeGraph({ nodes, edges }: GraphProps) {
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
       <div className="lg:col-span-8">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-3 font-mono text-[11px] text-[#A1A1AA]">
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 bg-[#6D28D9]" /> Case</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 bg-[#1D4ED8]" /> Evidence</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 bg-[#1F2937]" /> Artifact</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 bg-[#065F46]" /> Entity</span>
-            <span className="text-[#A78BFA]">— Causal</span>
-            <span className="text-amber-300">-- Temporal Proximity</span>
+          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-600">
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#7C3AED]" /> Case</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Evidence</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#334155]" /> Artifact</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#059669]" /> Entity</span>
+            <span className="font-semibold text-violet-700">— Causal</span>
+            <span className="font-semibold text-amber-700">-- Temporal Proximity</span>
           </div>
           <div className="flex gap-1">
             {(['cose', 'breadthfirst', 'circle'] as const).map((l) => (
               <button
                 key={l}
                 onClick={() => setLayoutName(l)}
-                className={`border px-2 py-1 font-mono text-[10px] uppercase ${
+                className={`rounded-md border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase ${
                   layoutName === l
-                    ? 'border-[#8B5CF6] bg-[#8B5CF6]/20 text-white'
-                    : 'border-[#292936] bg-[#191925] text-[#A1A1AA]'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {l}
@@ -124,24 +170,34 @@ export function CytoscapeGraph({ nodes, edges }: GraphProps) {
             ))}
           </div>
         </div>
-        <div ref={containerRef} className="h-[480px] w-full border border-[#292936] bg-[#0B0B10]" />
+        <div ref={containerRef} className="obsidian-3d-frame h-[460px] w-full rounded-xl" />
       </div>
 
-      <div className="border border-[#292936] bg-[#0B0B10] p-4 lg:col-span-4">
-        <div className="border-b border-[#292936] pb-2 text-xs font-semibold uppercase tracking-wider text-white">
-          Node / Edge Provenance Inspector
+      <div className="flex flex-col rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-4">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+            Node / Edge Inspector
+          </span>
+          {selected && onExplainXai && (
+            <button
+              type="button"
+              onClick={() => onExplainXai(selected)}
+              className="inline-flex items-center gap-1 rounded-md border border-violet-300 bg-violet-50 px-2 py-1 font-mono text-[10px] font-semibold text-violet-700 hover:bg-violet-100"
+            >
+              <Sparkles className="h-3 w-3" /> Explain with XAI
+            </button>
+          )}
         </div>
         {selected ? (
-          <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap font-mono text-[11px] text-[#A1A1AA]">
+          <pre className="mt-3 max-h-[400px] flex-1 overflow-auto rounded-lg border border-violet-500/20 bg-[#090912] p-3 whitespace-pre-wrap font-mono text-[11px] text-violet-200">
             {JSON.stringify(selected, null, 2)}
           </pre>
         ) : (
-          <div className="mt-6 text-xs text-[#6B6B7B]">
-            Click any Case, Evidence, Artifact, Entity, or Correlation edge to inspect exact provenance and causation flags.
+          <div className="mt-6 text-xs text-slate-500">
+            Click any Case, Evidence, Artifact, Entity, or Correlation edge to inspect exact provenance and open Explainable AI proof.
           </div>
         )}
       </div>
     </div>
   )
 }
-

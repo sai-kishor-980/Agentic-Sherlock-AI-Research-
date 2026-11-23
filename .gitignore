@@ -1,52 +1,135 @@
-# Python
+# =========================================================================
+# Agentic Sherlock AI — Forensic & Engineering .gitignore
+# Framework: H-MACFR (Hierarchical Multi-Agent Cognitive Forensic Reconstruction)
+# =========================================================================
+
+# --- 1. Environment & Cryptographic Secrets ---
+.env
+.env.*
+!.env.example
+*.env
+backend/.env
+inference/.env
+backend/.env.local
+frontend/.env.local
+
+# --- 2. Operating System & Editor Metadata ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# --- 3. Python, Virtual Envs & Caches ---
 __pycache__/
 *.py[cod]
 *$py.class
-.venv/
+*.so
+.Python
+env/
 venv/
+.venv/
+ENV/
 .pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
 *.egg-info/
-dist/
-build/
+/dist/
+/build/
+develop-eggs/
+eggs/
+.eggs/
+/lib/
+/lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg
 
-# Large model weights & adapter binaries (never commit weights)
-models/adapters/**/*.safetensors
-models/adapters/**/*.bin
-models/adapters/**/*.pt
-models/base_models/
-*.safetensors
-*.gguf
-*.ckpt
+# --- 4. Node, Frontend & Web Build Outputs ---
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+.vite/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
-# Evidence custody & operational databases
+# --- 5. Rust / Tauri Desktop Client ---
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# --- 6. Forensic Evidence Custody, Workspaces & Databases ---
+# (ISO/IEC 27037: Local evidence vaults and run workspaces must not be committed)
 storage/
+backend/storage/
+data/
+reports/
+scratch/
+scratch_eval/
 *.db
 *.sqlite
 *.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+logs/
+backend/logs/
+*.log
+
+# Heavy forensic images and packet captures
 *.E01
 *.Ex01
 *.raw
+*.dd
+*.001
 *.mem
 *.vmem
 *.dmp
+*.crash
 *.pcap
 *.pcapng
 *.evtx
 *.pf
 
-# Environment & secrets
-.env
-.env.local
-backend/.env
-inference/.env
+# Whitelist small test/evaluation sample datasets (needed for automated pytest & scenario runs)
+!datasets/**
+!datasets/**/*.pcap
+!datasets/**/*.evtx
+!datasets/**/*.pf
+!datasets/**/*.lnk
+!datasets/**/*.eml
 
-# Frontend & Desktop
-frontend/node_modules/
-frontend/dist/
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
+# --- 7. Large Model Weights & Adapter Binaries ---
+# (Weights should be pulled via Hugging Face / model registry, not tracked in git)
+models/adapters/**/*.safetensors
+models/adapters/**/*.bin
+models/adapters/**/*.pt
+models/adapters/**/*.onnx
+models/base_models/
+*.safetensors
+*.gguf
+*.ckpt
+*.bin
+*.pt
+*.pth
+*.h5
 
-# Logs & scratch
-logs/
-*.log
-
+# --- 8. Research Archive Packages & Large Zip Bundles ---
+*.zip
+*.tar.gz
+*.7z
+SHERLOCK_AI_RESEARCH_PACKAGE/
+SHERLOCK_AI_RESEARCH_PACKAGE.zip

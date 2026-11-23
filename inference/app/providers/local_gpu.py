@@ -1,11 +1,15 @@
 import importlib.metadata
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
 
 from inference.app.providers.base import BaseInferenceProvider, extract_json_object
 from inference.app.schemas import InferenceRequest, InferenceResponse, ProviderStatus
+
+_RUNTIME_IMPORT_LOCK = threading.Lock()
+_CACHED_RUNTIME_PROBE: Optional[tuple[bool, Optional[str], Optional[str], str]] = None
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -39,27 +43,35 @@ class LocalGPUProvider(BaseInferenceProvider):
         self._slots: dict[str, tuple[Any, Any, str]] = {}
 
     def _check_runtime(self) -> tuple[bool, Optional[str], Optional[str], str]:
-        try:
-            import torch  # type: ignore
-            import transformers  # type: ignore
-            import peft  # type: ignore
-        except Exception as exc:
-            return False, None, None, f"Local GPU inference dependencies missing: {exc}"
+        global _CACHED_RUNTIME_PROBE
+        with _RUNTIME_IMPORT_LOCK:
+            if _CACHED_RUNTIME_PROBE is not None:
+                return _CACHED_RUNTIME_PROBE
+            try:
+                import torch  # type: ignore
+                import transformers  # type: ignore
+                import peft  # type: ignore
+            except Exception as exc:
+                _CACHED_RUNTIME_PROBE = (False, None, None, f"Local GPU inference dependencies missing: {exc}")
+                return _CACHED_RUNTIME_PROBE
 
-        if not torch.cuda.is_available():
-            return (
-                False,
-                f"torch={torch.__version__}, transformers={transformers.__version__}, peft={peft.__version__}",
-                None,
-                "No CUDA GPU detected on host (CPU-only PyTorch). Cannot run 7B/8B 4-bit LoRA adapters locally.",
+            runtime_str = f"torch={torch.__version__}, transformers={transformers.__version__}, peft={peft.__version__}"
+            if not torch.cuda.is_available():
+                _CACHED_RUNTIME_PROBE = (
+                    False,
+                    runtime_str,
+                    None,
+                    "No CUDA GPU detected on host (CPU-only PyTorch). Cannot run 7B/8B 4-bit LoRA adapters locally.",
+                )
+                return _CACHED_RUNTIME_PROBE
+            device_name = torch.cuda.get_device_name(0)
+            _CACHED_RUNTIME_PROBE = (
+                True,
+                runtime_str,
+                device_name,
+                f"CUDA ready on {device_name}",
             )
-        device_name = torch.cuda.get_device_name(0)
-        return (
-            True,
-            f"torch={torch.__version__}, transformers={transformers.__version__}, peft={peft.__version__}",
-            device_name,
-            f"CUDA ready on {device_name}",
-        )
+            return _CACHED_RUNTIME_PROBE
 
     def _available_adapters(self) -> list[str]:
         found: list[str] = []

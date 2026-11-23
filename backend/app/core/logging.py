@@ -23,6 +23,9 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(level: int = logging.INFO) -> logging.Logger:
+    # Silence noisy third-party offline warnings (e.g. Scapy libpcap live provider on Windows)
+    logging.getLogger("scapy.loading").setLevel(logging.ERROR)
+    logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
     root = logging.getLogger("agentic_sherlock")
     if not root.handlers:
         handler = logging.StreamHandler(sys.stdout)

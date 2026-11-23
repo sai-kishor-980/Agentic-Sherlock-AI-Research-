@@ -103,7 +103,7 @@ def approve_sis(
     sis = db.get(SISVersion, req.sis_version_id)
     if sis is None or sis.case_id != case.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SIS version not found.")
-    sis = approve_sis_version(db, sis=sis, actor=current_user)
+    sis = approve_sis_version(db, sis=sis, actor=current_user, force_partial=req.force_partial)
     db.commit()
     db.refresh(sis)
     return sis

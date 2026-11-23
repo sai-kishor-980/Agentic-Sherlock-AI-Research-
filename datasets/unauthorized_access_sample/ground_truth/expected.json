@@ -2,8 +2,18 @@
   "scenario": "unauthorized_access",
   "expected_indicators": [
     "jump-exfil.partner-external.example",
-    "198.51.100.200"
+    "198.51.100.200",
+    "4625"
   ],
+  "negative_distractors": [
+    "corp-vpn.trusted-domain.com",
+    "192.168.1.1",
+    "legitimate_user_alice"
+  ],
+  "expected_correlation_types": [
+    "NETWORK_TUNNEL_TO_LOGON"
+  ],
+  "expected_contradictions": [],
   "in_scope_domains": [
     "network",
     "logs",

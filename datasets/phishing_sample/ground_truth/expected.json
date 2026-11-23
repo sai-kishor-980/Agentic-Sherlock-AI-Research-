@@ -6,8 +6,15 @@
     "203.0.113.77",
     "mfa_sync_launcher.vbs"
   ],
+  "negative_distractors": [
+    "benign-admin@internal-corp.local",
+    "update.microsoft.com",
+    "10.0.0.1"
+  ],
   "expected_correlation_types": [
-    "EMAIL_URL_TO_NETWORK"
+    "EMAIL_URL_TO_NETWORK",
+    "DNS_QUERY_TO_HTTP_REQUEST",
+    "SHARED_HASH"
   ],
   "expected_contradictions": [
     "EMAIL_AUTHENTICATION_FAILURE"

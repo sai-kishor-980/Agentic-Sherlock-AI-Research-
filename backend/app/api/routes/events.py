@@ -11,10 +11,11 @@ from app.services.case_access import get_authorized_case
 from app.services.event_bus import event_bus
 
 
-router = APIRouter(prefix="/cases/{case_id}/stream", tags=["events"])
+router = APIRouter(tags=["events"])
 
 
-@router.get("")
+@router.get("/cases/{case_id}/stream")
+@router.get("/cases/{case_id}/events")
 async def stream_case_events(
     case_id: str,
     request: Request,

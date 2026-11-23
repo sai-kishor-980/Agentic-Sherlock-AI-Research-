@@ -11,6 +11,7 @@ def build_engine(database_url: str):
     connect_args = {}
     if database_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        connect_args["timeout"] = 30
         if ":///" in database_url and not database_url.endswith(":memory:"):
             db_path = Path(database_url.split(":///", 1)[1])
             db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -25,6 +26,8 @@ def build_engine(database_url: str):
         def _enable_sqlite_fk(dbapi_connection, _connection_record):
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
     return engine
 

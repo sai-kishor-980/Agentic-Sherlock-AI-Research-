@@ -1,4 +1,5 @@
 import os
+import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -54,7 +55,29 @@ def build_investigation_graph(db: Session, *, case: Case) -> dict[str, Any]:
         )
         g.add_edge(case_node_id, nid, relation="HAS_EVIDENCE", causation_established=True, evidence_ids=[ev.id])
 
-    artifacts = list(
+    # Fetch latest correlation links first so we guarantee all correlated artifacts are included in the graph
+    latest_ver = max(
+        (c.version for c in db.execute(select(CorrelationLink).where(CorrelationLink.case_id == case.id)).scalars().all()),
+        default=0,
+    )
+    corrs: list[CorrelationLink] = []
+    correlated_artifact_ids: set[str] = set()
+    if latest_ver > 0:
+        corrs = list(
+            db.execute(
+                select(CorrelationLink).where(
+                    CorrelationLink.case_id == case.id,
+                    CorrelationLink.version == latest_ver,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for c in corrs:
+            correlated_artifact_ids.add(c.source_artifact_id)
+            correlated_artifact_ids.add(c.target_artifact_id)
+
+    all_artifacts = list(
         db.execute(
             select(NormalizedArtifactRecord).where(
                 NormalizedArtifactRecord.case_id == case.id,
@@ -65,8 +88,23 @@ def build_investigation_graph(db: Session, *, case: Case) -> dict[str, Any]:
         .all()
     )
 
-    for art in artifacts[:300]:
+    # Prioritize: 1) all correlated artifacts, 2) artifacts with timestomp or anomaly, 3) representative samples per domain
+    priority_artifacts: list[NormalizedArtifactRecord] = []
+    other_artifacts: list[NormalizedArtifactRecord] = []
+    for art in all_artifacts:
+        payload = art.payload or {}
+        time_prov = payload.get("_time_provenance") or {}
+        if art.id in correlated_artifact_ids or time_prov.get("is_timestomp_suspect"):
+            priority_artifacts.append(art)
+        else:
+            other_artifacts.append(art)
+
+    # Cap background artifacts to avoid client freeze while guaranteeing all threat chain nodes are present
+    selected_artifacts = priority_artifacts + other_artifacts[:max(0, 250 - len(priority_artifacts))]
+
+    for art in selected_artifacts:
         aid = f"artifact:{art.id}"
+        is_corr = art.id in correlated_artifact_ids
         g.add_node(
             aid,
             label=f"[{art.artifact_domain}] {art.artifact_type}",
@@ -76,11 +114,14 @@ def build_investigation_graph(db: Session, *, case: Case) -> dict[str, Any]:
             summary=art.summary,
             evidence_id=art.evidence_id,
             timestamp=art.event_timestamp.isoformat() if art.event_timestamp else None,
+            is_correlated=is_corr,
         )
         g.add_edge(
             f"evidence:{art.evidence_id}",
             aid,
             relation="YIELDED_ARTIFACT",
+            edge_type="evidence_yield",
+            is_correlation=False,
             causation_established=True,
             evidence_ids=[art.evidence_id],
         )
@@ -122,34 +163,40 @@ def build_investigation_graph(db: Session, *, case: Case) -> dict[str, Any]:
         for ekind, eval_str in entities:
             eid = f"entity:{ekind}:{eval_str}"
             if not g.has_node(eid):
-                g.add_node(eid, label=eval_str, kind="Entity", entity_type=ekind, value=eval_str)
+                g.add_node(
+                    eid,
+                    label=eval_str,
+                    kind="Entity",
+                    entity_type=ekind,
+                    value=eval_str,
+                    is_correlated=is_corr,
+                )
+            elif is_corr:
+                g.nodes[eid]["is_correlated"] = True
             g.add_edge(
                 aid,
                 eid,
                 relation=f"MENTIONS_{ekind.upper()}",
+                edge_type="entity_mention",
+                is_correlation=False,
                 causation_established=True,
                 evidence_ids=[art.evidence_id],
             )
 
-    latest_ver = max((c.version for c in db.execute(select(CorrelationLink).where(CorrelationLink.case_id == case.id)).scalars().all()), default=0)
-    if latest_ver > 0:
-        corrs = list(
-            db.execute(
-                select(CorrelationLink).where(
-                    CorrelationLink.case_id == case.id,
-                    CorrelationLink.version == latest_ver,
-                )
-            )
-            .scalars()
-            .all()
-        )
+    if corrs:
         for c in corrs:
             g.add_edge(
                 f"artifact:{c.source_artifact_id}",
                 f"artifact:{c.target_artifact_id}",
                 relation=c.link_type,
+                edge_type="correlation",
+                is_correlation=True,
+                epistemic_label=c.epistemic_label,
                 causation_established=c.causation_established,
                 confidence=c.confidence,
+                uncertainty_score=c.uncertainty_score,
+                matching_method=c.matching_method,
+                missing_factors=c.missing_factors,
                 rationale=c.rationale,
                 evidence_ids=c.supporting_evidence_ids,
             )
@@ -221,4 +268,58 @@ def build_investigation_graph(db: Session, *, case: Case) -> dict[str, Any]:
         "top_entities": top_entities,
         "nodes": nodes_out,
         "edges": edges_out,
+    }
+
+
+def _cypher_escape(value: Any) -> str:
+    s = str(value if value is not None else "")
+    return s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ").replace("\r", " ")
+
+
+def export_case_cypher(db: Session, *, case: Case) -> dict[str, Any]:
+    """Generate idempotent Neo4j Cypher MERGE script encoding epistemic correlation properties."""
+    graph = build_investigation_graph(db, case=case)
+    lines: list[str] = [
+        f"// Agentic Sherlock AI — Case {case.case_number} ({case.id}) Epistemic Graph Export",
+        "// Safe idempotent MERGE script for Neo4j Browser / cypher-shell",
+        "",
+    ]
+    for node in graph["nodes"]:
+        nid = _cypher_escape(node["id"])
+        kind = re.sub(r"[^A-Za-z0-9_]", "", str(node.get("kind") or "Node")) or "Node"
+        label = _cypher_escape(node.get("label") or nid)
+        extra_parts = [f"uid: '{nid}'", f"case_id: '{_cypher_escape(case.id)}'", f"label: '{label}'"]
+        if node.get("domain"):
+            extra_parts.append(f"domain: '{_cypher_escape(node['domain'])}'")
+        if node.get("sha256"):
+            extra_parts.append(f"sha256: '{_cypher_escape(node['sha256'])}'")
+        if node.get("timestamp"):
+            extra_parts.append(f"timestamp: '{_cypher_escape(node['timestamp'])}'")
+        lines.append(f"MERGE (n:{kind} {{uid: '{nid}', case_id: '{_cypher_escape(case.id)}'}}) SET n += {{{', '.join(extra_parts)}}};")
+
+    lines.append("")
+    for edge in graph["edges"]:
+        src = _cypher_escape(edge["source"])
+        dst = _cypher_escape(edge["target"])
+        rel = re.sub(r"[^A-Za-z0-9_]", "_", str(edge.get("relation") or "LINKED_TO")).upper()
+        caus = "true" if edge.get("causation_established") else "false"
+        epistemic = _cypher_escape(edge.get("epistemic_label") or ("CAUSAL_DEPENDENCY" if edge.get("causation_established") else "CORRELATIONAL_ASSOCIATION"))
+        conf = float(edge.get("confidence", 0.5) or 0.5)
+        unc = float(edge.get("uncertainty_score", 1.0 - conf) or 0.0)
+        lines.append(
+            f"MATCH (a {{uid: '{src}', case_id: '{_cypher_escape(case.id)}'}}), "
+            f"(b {{uid: '{dst}', case_id: '{_cypher_escape(case.id)}'}}) "
+            f"MERGE (a)-[r:{rel}]->(b) "
+            f"SET r.causation_established = {caus}, r.epistemic_label = '{epistemic}', "
+            f"r.confidence = {conf:.3f}, r.uncertainty_score = {unc:.3f};"
+        )
+
+    cypher_script = "\n".join(lines) + "\n"
+    return {
+        "case_id": case.id,
+        "case_number": case.case_number,
+        "node_count": graph["node_count"],
+        "edge_count": graph["edge_count"],
+        "statement_count": graph["node_count"] + graph["edge_count"],
+        "cypher": cypher_script,
     }

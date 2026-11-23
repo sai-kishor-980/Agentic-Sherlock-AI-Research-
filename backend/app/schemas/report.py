@@ -17,10 +17,12 @@ class ReportSnapshotRead(BaseModel):
     unreviewed_disclosure: str
     report_format: str
     report_hash: str
+    json_hash: Optional[str] = None
+    pdf_hash: Optional[str] = None
     json_path: str
     pdf_path: Optional[str]
+    manifest_path: Optional[str] = None
     generated_by_id: str
     created_at: datetime
 
     model_config = {"from_attributes": True}
-

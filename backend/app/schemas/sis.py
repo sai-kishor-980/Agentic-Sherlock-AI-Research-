@@ -54,10 +54,13 @@ class ChallengeRead(BaseModel):
 class SISApproveRequest(BaseModel):
     sis_version_id: str
     approval_notes: str = ""
+    force_partial: bool = False
 
 
 class AssistantQueryRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
+    conversation_history: list[dict[str, str]] = Field(default_factory=list)
+    allow_llm: bool = True
 
 
 class AssistantQueryResponse(BaseModel):
@@ -67,4 +70,7 @@ class AssistantQueryResponse(BaseModel):
     limitations: list[str]
     inference_used: bool
     provider: Optional[str] = None
+    mode: str = "deterministic"
+    sis_version: Optional[int] = None
+    recommended_xai_targets: list[dict[str, Any]] = Field(default_factory=list)
 

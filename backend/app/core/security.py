@@ -30,9 +30,10 @@ def create_access_token(
     role: str,
     auth_provider: str = "local",
     mfa_verified: bool = False,
+    token_version: int = 1,
     expires_minutes: Optional[int] = None,
 ) -> str:
-    """Create a signed JWT carrying tenant, role, and SSO/MFA claims."""
+    """Create a signed JWT carrying tenant, role, revocation version, and SSO/MFA claims."""
     settings = get_settings()
     expire_delta = timedelta(
         minutes=expires_minutes or settings.access_token_expire_minutes
@@ -44,6 +45,7 @@ def create_access_token(
         "role": role,
         "auth_provider": auth_provider,
         "mfa_verified": mfa_verified,
+        "ver": int(token_version),
         "iat": int(now.timestamp()),
         "exp": int((now + expire_delta).timestamp()),
     }

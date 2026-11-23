@@ -306,6 +306,25 @@ def test_correlation_temporal_vs_causal_rag_isolation_sis_and_report(tmp_path: P
         summary="DNS query evil-login.example",
         payload={"query": "evil-login.example", "src_ip": "10.0.0.5"},
     )
+    art_http = NormalizedArtifactRecord(
+        id=str(uuid.uuid4()),
+        organization_id=org.id,
+        case_id=case_a.id,
+        evidence_id=ev_pcap.id,
+        job_id=job1.id,
+        artifact_domain="network",
+        artifact_type="pcap_http_request",
+        source_filename="cap.pcap",
+        source_hash=ev_pcap.sha256,
+        source_locator="pcap:http[0]",
+        extraction_tool="test",
+        extractor_version="1.0",
+        extraction_timestamp=t0,
+        extraction_status="COMPLETED",
+        event_timestamp=t0 + timedelta(seconds=14),
+        summary="HTTP GET https://evil-login.example/auth",
+        payload={"host": "evil-login.example", "full_url": "https://evil-login.example/auth", "src_ip": "10.0.0.5"},
+    )
     art_log_unrelated = NormalizedArtifactRecord(
         id=str(uuid.uuid4()),
         organization_id=org.id,
@@ -344,7 +363,7 @@ def test_correlation_temporal_vs_causal_rag_isolation_sis_and_report(tmp_path: P
         summary="SECRET_CASE_B_RANSOMWARE_INDICATOR evil-login.example",
         payload={"process_name": "lockbit.exe"},
     )
-    db.add_all([art_eml, art_dns, art_log_unrelated, art_other_case])
+    db.add_all([art_eml, art_dns, art_http, art_log_unrelated, art_other_case])
     db.flush()
 
     # Agents + Supervisor (memory & registry have zero evidence -> MUST be NOT_IN_SCOPE)
@@ -355,11 +374,12 @@ def test_correlation_temporal_vs_causal_rag_isolation_sis_and_report(tmp_path: P
     # CPU-only host -> in-scope model inference fails honestly rather than faking
     assert by_name["network_agent"].status == ExecutionState.FAILED
 
-    # Correlation: EMAIL_URL_TO_NETWORK = causal True; TEMPORAL_PROXIMITY = causation False
+    # Correlation: exact HTTP URL match = CAUSAL (True); DNS domain-only = CORRELATIONAL (False); TEMPORAL_PROXIMITY = False
     _, links = compute_case_correlations(db, case=case_a, actor=lead)
+    email_links = [l for l in links if l.link_type == "EMAIL_URL_TO_NETWORK"]
+    assert any(l.causation_established is True and l.epistemic_label == "CAUSAL_DEPENDENCY" for l in email_links)
+    assert any(l.causation_established is False and l.epistemic_label == "CORRELATIONAL_ASSOCIATION" for l in email_links)
     by_type = {l.link_type: l for l in links}
-    assert "EMAIL_URL_TO_NETWORK" in by_type
-    assert by_type["EMAIL_URL_TO_NETWORK"].causation_established is True
     assert "TEMPORAL_PROXIMITY" in by_type
     assert by_type["TEMPORAL_PROXIMITY"].causation_established is False
 

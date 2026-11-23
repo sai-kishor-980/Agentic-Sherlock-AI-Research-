@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import json
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 import uuid
 
 from workers.app.schemas import AgentFinding, DomainAgentOutput
@@ -145,6 +145,8 @@ def extract_deterministic_facts(spec: AgentSpec, artifacts: list[dict[str, Any]]
                     classification="ESTABLISHED_FACT",
                     supporting_artifact_ids=[art_id],
                     supporting_evidence_ids=[ev_id],
+                    source_locator=art.get("source_locator"),
+                    source_filename=art.get("source_filename"),
                     entities=[x for x in [sender, *urls, *(a.get("filename", "") for a in atts)] if x],
                     timestamp=ts,
                 )
@@ -168,6 +170,8 @@ def extract_deterministic_facts(spec: AgentSpec, artifacts: list[dict[str, Any]]
                     classification="ESTABLISHED_FACT",
                     supporting_artifact_ids=[art_id],
                     supporting_evidence_ids=[ev_id],
+                    source_locator=art.get("source_locator"),
+                    source_filename=art.get("source_filename"),
                     entities=[x for x in [src, dst, domain, full_url] if x],
                     timestamp=ts,
                 )
@@ -208,6 +212,8 @@ def extract_deterministic_facts(spec: AgentSpec, artifacts: list[dict[str, Any]]
                     classification="ESTABLISHED_FACT",
                     supporting_artifact_ids=[art_id],
                     supporting_evidence_ids=[ev_id],
+                    source_locator=art.get("source_locator"),
+                    source_filename=art.get("source_filename"),
                     entities=sorted(set(ip_list))[:20],
                     timestamp=ts,
                 )
@@ -227,6 +233,8 @@ def extract_deterministic_facts(spec: AgentSpec, artifacts: list[dict[str, Any]]
                     classification="ESTABLISHED_FACT",
                     supporting_artifact_ids=[art_id],
                     supporting_evidence_ids=[ev_id],
+                    source_locator=art.get("source_locator"),
+                    source_filename=art.get("source_filename"),
                     entities=[x for x in [fname, sha] if x],
                     timestamp=ts,
                 )
@@ -247,21 +255,39 @@ def extract_deterministic_facts(spec: AgentSpec, artifacts: list[dict[str, Any]]
                     classification="ESTABLISHED_FACT",
                     supporting_artifact_ids=[art_id],
                     supporting_evidence_ids=[ev_id],
+                    source_locator=art.get("source_locator"),
+                    source_filename=art.get("source_filename"),
                     entities=[x for x in [uname, proc, ip] if x],
                     timestamp=ts,
                 )
             )
-        elif atype in ("lnk_shortcut", "prefetch_execution", "registry_run_key", "registry_service", "memory_process", "memory_network"):
+        elif atype.startswith("memory_") or atype in (
+            "lnk_shortcut",
+            "prefetch_execution",
+            "registry_run_key",
+            "registry_service",
+            "memory_process",
+            "memory_network",
+        ):
             target = (
                 payload.get("target")
                 or payload.get("executable")
                 or payload.get("value")
                 or payload.get("ImageFileName")
+                or payload.get("Process")
                 or payload.get("Name")
+                or payload.get("CommandLine")
                 or payload.get("ForeignAddr")
                 or ""
             )
+            pid = payload.get("PID") or payload.get("pid")
+            foreign_addr = payload.get("ForeignAddr")
+            if foreign_addr:
+                _add_entity("ip_address", str(foreign_addr), art_id, ev_id)
+            if pid:
+                _add_entity("process", f"PID:{pid}", art_id, ev_id)
             _add_entity("host_artifact", str(target), art_id, ev_id)
+            ents = [str(x) for x in [target, pid, foreign_addr] if x]
             findings.append(
                 AgentFinding(
                     finding_id=f"{spec.agent_name}-fact-{idx + 1}",
@@ -271,7 +297,9 @@ def extract_deterministic_facts(spec: AgentSpec, artifacts: list[dict[str, Any]]
                     classification="ESTABLISHED_FACT",
                     supporting_artifact_ids=[art_id],
                     supporting_evidence_ids=[ev_id],
-                    entities=[str(target)] if target else [],
+                    source_locator=art.get("source_locator"),
+                    source_filename=art.get("source_filename"),
+                    entities=ents,
                     timestamp=ts,
                 )
             )
@@ -285,21 +313,166 @@ def extract_deterministic_facts(spec: AgentSpec, artifacts: list[dict[str, Any]]
 
 
 def build_agent_prompt(spec: AgentSpec, case_id: str, scenario_type: str, artifacts: list[dict[str, Any]]) -> str:
-    compact = [
-        {
-            "artifact_id": a["id"],
-            "evidence_id": a["evidence_id"],
-            "domain": a["artifact_domain"],
-            "type": a["artifact_type"],
-            "timestamp": a.get("event_timestamp"),
-            "locator": a["source_locator"],
-            "summary": a["summary"],
-            "payload": a["payload"],
-        }
-        for a in artifacts[:40]
-    ]
-    return (
-        f"Case ID: {case_id}\nScenario Type: {scenario_type}\n"
-        f"Domain Artifacts ({len(artifacts)} total, up to 40 shown):\n"
-        + json.dumps(compact, default=str)
+    """Build single-batch structured prompt for compatibility with direct callers."""
+    batches, _skipped, _total = build_batched_agent_prompts(
+        spec=spec,
+        case_id=case_id,
+        scenario_type=scenario_type,
+        artifacts=artifacts,
+        batch_size=max(len(artifacts), 1),
+        max_batches=1,
+        exhaustive=True,
     )
+    return batches[0]["prompt"] if batches else ""
+
+
+def _artifact_compact_record(a: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "artifact_id": a["id"],
+        "evidence_id": a["evidence_id"],
+        "domain": a["artifact_domain"],
+        "type": a["artifact_type"],
+        "timestamp": a.get("event_timestamp"),
+        "locator": a["source_locator"],
+        "summary": a["summary"],
+        "payload": a["payload"],
+    }
+
+
+def build_batched_agent_prompts(
+    *,
+    spec: AgentSpec,
+    case_id: str,
+    scenario_type: str,
+    artifacts: list[dict[str, Any]],
+    batch_size: int = 20,
+    max_batches: int = 10,
+    exhaustive: bool = False,
+) -> tuple[list[dict[str, Any]], list[str], int]:
+    """Deterministically sort and slice domain artifacts into bounded batches without silent truncation.
+
+    Returns (batches, skipped_artifact_ids, total_batches_available).
+    """
+    import hashlib
+
+    ordered = sorted(
+        artifacts,
+        key=lambda a: (
+            str(a.get("event_timestamp") or "9999-12-31T23:59:59Z"),
+            str(a.get("source_locator") or ""),
+            str(a["id"]),
+        ),
+    )
+    chunk_sz = max(1, int(batch_size))
+    all_chunks = [ordered[i : i + chunk_sz] for i in range(0, len(ordered), chunk_sz)]
+    total_batches = len(all_chunks)
+
+    if exhaustive:
+        selected_chunks = all_chunks
+        skipped_ids: list[str] = []
+    else:
+        cap = max(1, int(max_batches))
+        selected_chunks = all_chunks[:cap]
+        skipped_ids = [str(a["id"]) for ch in all_chunks[cap:] for a in ch]
+
+    batches: list[dict[str, Any]] = []
+    for idx, ch in enumerate(selected_chunks, start=1):
+        compact = [_artifact_compact_record(a) for a in ch]
+        art_ids = [str(a["id"]) for a in ch]
+        ev_ids = sorted({str(a["evidence_id"]) for a in ch})
+        prompt_text = (
+            f"Case ID: {case_id}\nScenario Type: {scenario_type}\n"
+            f"Batch {idx}/{len(selected_chunks)} (Total Domain Artifacts: {len(ordered)})\n"
+            f"Expected artifact_id list (return assessment per ID; never omit or invent IDs): {json.dumps(art_ids)}\n"
+            f"Required JSON schema: {{findings: [...], artifact_assessments: [{{artifact_id, verdict, confidence, rationale}}], entities: [...], unknowns: [...], alternative_explanations: [...]}}\n"
+            f"Domain Artifacts:\n"
+            + json.dumps(compact, default=str)
+        )
+        batches.append(
+            {
+                "batch_index": idx,
+                "batch_total": len(selected_chunks),
+                "artifact_ids": art_ids,
+                "evidence_ids": ev_ids,
+                "prompt": prompt_text,
+                "prompt_sha256": hashlib.sha256(prompt_text.encode("utf-8")).hexdigest(),
+                "prompt_chars": len(prompt_text),
+            }
+        )
+    return batches, skipped_ids, total_batches
+
+
+def validate_batch_assessments(
+    expected_artifact_ids: list[str],
+    ai_json: Optional[dict[str, Any]],
+) -> dict[str, Any]:
+    """Validate returned artifact IDs against batch inputs; never coerce missing assessments to BENIGN."""
+    expected_set = set(expected_artifact_ids)
+    assessed_map: dict[str, dict[str, Any]] = {}
+    duplicate_ids: list[str] = []
+    unknown_ids: list[str] = []
+
+    if isinstance(ai_json, dict):
+        raw_assessments = ai_json.get("artifact_assessments") or ai_json.get("assessments") or []
+        if isinstance(raw_assessments, list):
+            for entry in raw_assessments:
+                if not isinstance(entry, dict):
+                    continue
+                aid = str(entry.get("artifact_id") or "").strip()
+                if not aid:
+                    continue
+                if aid not in expected_set:
+                    unknown_ids.append(aid)
+                    continue
+                if aid in assessed_map:
+                    duplicate_ids.append(aid)
+                    continue
+                assessed_map[aid] = {
+                    "artifact_id": aid,
+                    "verdict": str(entry.get("verdict") or "OBSERVED").upper(),
+                    "confidence": float(entry.get("confidence", 0.5) or 0.5),
+                    "rationale": str(entry.get("rationale") or ""),
+                    "assessed": True,
+                }
+
+        # Fallback: also recognize artifact IDs explicitly cited inside model findings
+        for finding in ai_json.get("findings") or []:
+            if not isinstance(finding, dict):
+                continue
+            for ref in finding.get("supporting_artifact_ids") or []:
+                aid = str(ref).strip()
+                if not aid:
+                    continue
+                if aid not in expected_set:
+                    if aid not in unknown_ids:
+                        unknown_ids.append(aid)
+                    continue
+                if aid not in assessed_map:
+                    assessed_map[aid] = {
+                        "artifact_id": aid,
+                        "verdict": "REFERENCED_IN_FINDING",
+                        "confidence": float(finding.get("confidence", 0.6) or 0.6),
+                        "rationale": str(finding.get("statement") or finding.get("title") or ""),
+                        "assessed": True,
+                    }
+
+    # Explicit non-fabrication: every omitted artifact_id becomes UNASSESSED_BY_MODEL (NEVER BENIGN)
+    unassessed_ids: list[str] = []
+    for aid in expected_artifact_ids:
+        if aid not in assessed_map:
+            unassessed_ids.append(aid)
+            assessed_map[aid] = {
+                "artifact_id": aid,
+                "verdict": "UNASSESSED_BY_MODEL",
+                "confidence": 0.0,
+                "rationale": "Model output did not include an assessment for this artifact_id.",
+                "assessed": False,
+            }
+
+    return {
+        "assessments_by_id": assessed_map,
+        "assessed_count": len(expected_artifact_ids) - len(unassessed_ids),
+        "unassessed_ids": unassessed_ids,
+        "unknown_ids": sorted(set(unknown_ids)),
+        "duplicate_ids": sorted(set(duplicate_ids)),
+    }

@@ -188,6 +188,8 @@ class ForensicExtractionPipeline:
         packet_timestamps: list[float] = []
         errors: list[str] = []
         packet_count = 0
+        max_pcap_packets = 5000
+        bounded_packets = False
 
         try:
             for pkt in ctx.iter_packets():
@@ -200,6 +202,9 @@ class ForensicExtractionPipeline:
                         ext.process_packet(pkt)
                     except Exception as exc:
                         errors.append(f"{name}: {exc}")
+                if packet_count >= max_pcap_packets:
+                    bounded_packets = True
+                    break
         except Exception as exc:
             return ExtractionReport(
                 evidence_id=evidence_id,
@@ -216,6 +221,10 @@ class ForensicExtractionPipeline:
         limitations = [
             "Scapy streaming parses packet headers and HTTP/1.x single-packet payloads; fragmented multi-packet TCP stream reassembly is not performed."
         ]
+        if bounded_packets:
+            limitations.append(
+                f"Interactive packet parsing bounded to first {max_pcap_packets} frames (out of {packet_count}+ frames) to maintain forensic UI responsiveness."
+            )
 
         first_dt = datetime.fromtimestamp(min(packet_timestamps), tz=timezone.utc) if packet_timestamps else None
 

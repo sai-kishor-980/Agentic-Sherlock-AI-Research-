@@ -1,5 +1,6 @@
 from pathlib import Path
 from functools import lru_cache
+from typing import Optional
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -44,6 +45,24 @@ class Settings(BaseSettings):
     evidence_storage_root: Path = PROJECT_ROOT / "storage" / "evidence"
     case_workspace_root: Path = PROJECT_ROOT / "storage" / "workspaces"
     reports_storage_root: Path = PROJECT_ROOT / "storage" / "reports"
+    audit_ledger_path: Path = PROJECT_ROOT / "storage" / "audit" / "audit_ledger.jsonl"
+
+    # AES-256-GCM Envelope Encryption & Tamper-Evident Audit Ledger
+    vault_encryption_enabled: Optional[bool] = None
+    vault_kek_keyring_json: Optional[str] = None
+    vault_active_key_id: str = "kek-v1"
+    vault_master_key: Optional[str] = None
+    audit_hmac_key: Optional[str] = None
+
+    # Bounded Observation Batching
+    agent_batch_size: int = Field(default=20, ge=1, le=200)
+    agent_max_batches: int = Field(default=10, ge=1, le=500)
+
+    def effective_vault_encryption_enabled(self) -> bool:
+        """Opt-in in dev/CI/test; mandatory enabled in production unless explicitly disabled cleanly forbidden."""
+        if self.app_env.lower() == "production":
+            return True
+        return bool(self.vault_encryption_enabled)
 
     volatility3_path: Path = PROJECT_ROOT / "forensic" / "vendor" / "volatility3"
 
@@ -60,6 +79,7 @@ class Settings(BaseSettings):
     qwen25_network_base_model: str = "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"
 
     cors_origins: list[str] = [
+        "*",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:1420",

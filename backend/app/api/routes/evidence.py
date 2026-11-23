@@ -5,7 +5,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.rbac import EVIDENCE_OPERATOR_ROLES, require_roles
+from app.core.config import get_settings
+from app.core.rbac import EVIDENCE_OPERATOR_ROLES, Role, require_roles
+from app.core.vault_crypto import VaultConfigurationError, load_vault_keyring
 from app.db.session import get_db
 from app.models.entities import CustodyEvent, EvidenceItem, User
 from app.schemas.evidence import (
@@ -14,18 +16,21 @@ from app.schemas.evidence import (
     EvidenceRead,
     EvidenceRegisterLocalRequest,
     IntegrityCheckResponse,
+    VaultKeyRotateRequest,
 )
 from app.services.agent_orchestrator import mark_prior_executions_stale
-from app.services.audit_service import record_audit_event
+from app.services.audit_service import record_audit_event, require_intact_audit_chain
 from app.services.case_access import get_authorized_case
 from app.services.custody_service import (
     authorize_evidence,
     register_evidence_stream,
+    rotate_organization_vault_keys,
     verify_evidence_integrity,
 )
 
 
 router = APIRouter(prefix="/cases/{case_id}/evidence", tags=["evidence"])
+vault_router = APIRouter(prefix="/vault", tags=["vault"])
 
 
 @router.post("/upload", response_model=EvidenceRead, status_code=status.HTTP_201_CREATED)
@@ -39,6 +44,12 @@ def upload_evidence(
     """Register evidence uploaded via web client into immutable vault + working copy."""
     case = get_authorized_case(db, case_id=case_id, user=current_user, require_write=True)
     require_roles(current_user.role, EVIDENCE_OPERATOR_ROLES, "upload evidence")
+    require_intact_audit_chain(db, organization_id=case.organization_id, operation_name="evidence.upload")
+    if case.vault_locked:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Evidence vault is locked. Reopen the vault with an audit rationale before uploading additional evidence.",
+        )
     if not file.filename:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file must have a filename.")
 
@@ -67,6 +78,12 @@ def register_local_evidence(
     """Register a local/desktop authorized evidence file without altering the source file."""
     case = get_authorized_case(db, case_id=case_id, user=current_user, require_write=True)
     require_roles(current_user.role, EVIDENCE_OPERATOR_ROLES, "register local evidence")
+    require_intact_audit_chain(db, organization_id=case.organization_id, operation_name="evidence.register_local")
+    if case.vault_locked:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Evidence vault is locked. Reopen the vault with an audit rationale before registering additional evidence.",
+        )
 
     src_path = Path(payload.local_path).resolve()
     if not src_path.exists() or not src_path.is_file():
@@ -133,6 +150,7 @@ def authorize_evidence_examination(
     """Explicitly authorize forensic extraction and optional remote observation transfer."""
     case = get_authorized_case(db, case_id=case_id, user=current_user, require_write=True)
     require_roles(current_user.role, EVIDENCE_OPERATOR_ROLES, "authorize evidence examination")
+    require_intact_audit_chain(db, organization_id=case.organization_id, operation_name="evidence.authorize")
 
     evidence = db.get(EvidenceItem, evidence_id)
     if evidence is None or evidence.case_id != case.id:
@@ -183,3 +201,54 @@ def get_custody_history(
             .order_by(CustodyEvent.created_at)
         ).scalars().all()
     )
+
+
+@vault_router.get("/status")
+def get_vault_status(current_user: User = Depends(get_current_user)):
+    """Report current vault encryption mode and active KEK key identifier (never returning key material)."""
+    require_roles(
+        current_user.role,
+        {Role.ORG_ADMIN, Role.LEAD_INVESTIGATOR, Role.CASE_AUDITOR, Role.PLATFORM_ADMIN},
+        "inspect vault status",
+    )
+    settings = get_settings()
+    enabled = settings.effective_vault_encryption_enabled()
+    key_ids: list[str] = []
+    config_error: Optional[str] = None
+    try:
+        keyring = load_vault_keyring(settings) if enabled else None
+        if keyring:
+            key_ids = keyring.key_ids
+    except VaultConfigurationError as exc:
+        config_error = str(exc)
+
+    return {
+        "app_env": settings.app_env,
+        "encryption_enabled": enabled,
+        "active_key_id": settings.vault_active_key_id if enabled else None,
+        "loaded_key_ids": key_ids,
+        "configuration_valid": config_error is None,
+        "configuration_error": config_error,
+    }
+
+
+@vault_router.post("/rotate-key")
+def rotate_vault_key(
+    payload: VaultKeyRotateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Re-wrap encrypted evidence DEKs under target_key_id (Org Admin or Platform Admin)."""
+    require_roles(current_user.role, {Role.ORG_ADMIN, Role.PLATFORM_ADMIN}, "rotate vault KEK")
+    require_intact_audit_chain(db, organization_id=current_user.organization_id, operation_name="vault.rotate_key")
+    try:
+        result = rotate_organization_vault_keys(
+            db,
+            organization_id=current_user.organization_id,
+            actor=current_user,
+            target_key_id=payload.target_key_id,
+        )
+    except VaultConfigurationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    db.commit()
+    return result

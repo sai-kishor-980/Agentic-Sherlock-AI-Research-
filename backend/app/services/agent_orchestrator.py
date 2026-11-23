@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import uuid
@@ -8,6 +9,7 @@ from typing import Any, Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.entities import (
     AgentExecution,
     Case,
@@ -39,13 +41,46 @@ _STR_TO_STATE = {
 }
 
 
+def compute_case_evidence_version_hash(db: Session, *, case_id: str) -> str:
+    """Compute a deterministic fingerprint of authorized case evidence & extracted artifacts for Pre-SIS staleness checks."""
+    ev_rows = db.execute(
+        select(
+            EvidenceItem.id,
+            EvidenceItem.sha256,
+            EvidenceItem.examination_authorized,
+            EvidenceItem.remote_transfer_authorized,
+        )
+        .where(EvidenceItem.case_id == case_id)
+        .order_by(EvidenceItem.id.asc())
+    ).all()
+    art_ids = db.execute(
+        select(NormalizedArtifactRecord.id)
+        .where(NormalizedArtifactRecord.case_id == case_id)
+        .order_by(NormalizedArtifactRecord.id.asc())
+    ).scalars().all()
+    snapshot = {
+        "evidence": [
+            {
+                "id": str(r[0]),
+                "sha256": str(r[1]),
+                "exam": bool(r[2]),
+                "remote": bool(r[3]),
+            }
+            for r in ev_rows
+        ],
+        "artifact_ids": [str(a) for a in art_ids],
+    }
+    raw = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def mark_prior_executions_stale(db: Session, *, case_id: str) -> int:
-    """Mark previous COMPLETED agent executions STALE when new evidence is added or pipeline reruns."""
+    """Mark all prior non-STALE agent executions STALE when new evidence is registered or re-authorized."""
     rows = list(
         db.execute(
             select(AgentExecution).where(
                 AgentExecution.case_id == case_id,
-                AgentExecution.status == ExecutionState.COMPLETED,
+                AgentExecution.status != ExecutionState.STALE,
             )
         )
         .scalars()
@@ -63,16 +98,16 @@ def run_supervisor_and_agents(
     case: Case,
     actor: User,
     provider: Optional[InferenceProviderName | str] = None,
+    exhaustive_batches: bool = False,
 ) -> tuple[InvestigationJob, list[AgentExecution]]:
-    """
-    Execute Supervisor coordination + all 5 independent H-MACFR domain agents concurrently.
-    Records exact ExecutionState, provider, model, adapter, quantization, execution_id,
-    input_references, output_references, and never fabricates missing model reasoning.
-    """
+    """Execute Supervisor coordination + all 5 independent H-MACFR domain agents concurrently."""
     mark_prior_executions_stale(db, case_id=case.id)
 
+    settings = get_settings()
     gateway = InferenceGateway()
     resolved_provider = gateway._resolve_provider_name(provider)
+    investigation_run_id = str(uuid.uuid4())
+    evidence_version_hash = compute_case_evidence_version_hash(db, case_id=case.id)
 
     next_version = (
         db.execute(
@@ -165,6 +200,10 @@ def run_supervisor_and_agents(
         artifacts=artifact_dicts,
         evidence_remote_flags=ev_remote_flags,
         infer_fn=_infer_bridge,
+        batch_size=settings.agent_batch_size,
+        max_batches=settings.agent_max_batches,
+        exhaustive_batches=exhaustive_batches,
+        investigation_run_id=investigation_run_id,
     )
 
     persisted: list[AgentExecution] = []
@@ -184,6 +223,9 @@ def run_supervisor_and_agents(
             runtime_version=res.get("runtime_version"),
             quantization=res.get("quantization"),
             execution_id=res.get("execution_id") or str(uuid.uuid4()),
+            investigation_run_id=res.get("investigation_run_id") or investigation_run_id,
+            evidence_version_hash=evidence_version_hash,
+            batch_manifest=res.get("batch_manifest") or {},
             input_references=res.get("input_references", []),
             output_references=res.get("output_references", []),
             structured_output=res.get("structured_output", {}),
@@ -266,6 +308,14 @@ def run_supervisor_and_agents(
         runtime_version=sup_rt,
         quantization=sup_quant,
         execution_id=sup_exec_id,
+        investigation_run_id=investigation_run_id,
+        evidence_version_hash=evidence_version_hash,
+        batch_manifest={
+            "parent_run_id": investigation_run_id,
+            "coordinated_agents": list(FIVE_AGENT_NAMES),
+            "in_scope_agents": in_scope_names,
+            "not_in_scope_agents": [a for a in domain_results if a not in in_scope_names],
+        },
         input_references=[a.id for a in artifacts],
         output_references=sorted({ev.id for ev in evidence_items}),
         structured_output=sup_out,

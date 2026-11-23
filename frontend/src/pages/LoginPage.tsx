@@ -1,113 +1,147 @@
-import React, { useState } from 'react'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
+import React, { Suspense, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Lock } from 'lucide-react'
+import { ArrowLeft, Lock, ShieldCheck } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
 import { ActionButton } from '@/components/ui/Primitives'
+import sherlock3dImg from '@/assets/sherlock-3d.jpg'
 
-const loginSchema = z.object({
-  email: z.string().email('Enter a valid investigator email'),
-  password: z.string().min(4, 'Password is required'),
-})
-
-type LoginFormValues = z.infer<typeof loginSchema>
+const ThreeHeroCanvas = React.lazy(() =>
+  import('@/components/three/ThreeForensicCanvases').then((m) => ({ default: m.ThreeHeroCanvas })),
+)
 
 export function LoginPage() {
   const navigate = useNavigate()
-  const setAuth = useAuthStore((s) => s.setAuth)
+  const { setAuth } = useAuthStore()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<LoginFormValues>({
-    resolver: zodResolver(loginSchema),
-  })
-
-  const onSubmit = async (values: LoginFormValues) => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
     setErrorMsg(null)
+    setIsSubmitting(true)
     try {
-      const res = await api.login(values.email, values.password)
+      const res = await api.login(email.trim(), password)
       setAuth(res.access_token, res.user)
       navigate('/app')
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Authentication failed')
+      setErrorMsg(err?.message || 'Authentication rejected by forensic gateway')
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
   return (
-    <div className="sphere-grid-bg flex min-h-screen flex-col justify-between bg-[#0B0B10] px-6 py-8">
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
-        <Link to="/" className="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-[#A1A1AA] hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to Overview
-        </Link>
-        <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#A78BFA]">
-          Agentic Sherlock AI · Authenticated Gateway
-        </span>
-      </div>
-
-      <div className="mx-auto w-full max-w-md border border-[#292936] bg-[#12121B] p-8 violet-underglow">
-        <div className="mb-6 flex items-center gap-3 border-b border-[#292936] pb-4">
-          <div className="flex h-9 w-9 items-center justify-center border border-[#8B5CF6]/50 bg-[#8B5CF6]/15">
-            <Lock className="h-4 w-4 text-[#A78BFA]" />
-          </div>
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-white">Forensic Workspace Sign In</h1>
-            <p className="text-xs text-[#A1A1AA]">Tenant &amp; RBAC enforced investigation console</p>
-          </div>
+    <div className="enterprise-grid-bg flex min-h-screen flex-col items-center justify-center bg-[#F8FAFC] px-4 py-10 text-slate-900">
+      <div className="w-full max-w-5xl space-y-4">
+        <div className="flex items-center justify-between">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-blue-600" /> Back to Platform Overview
+          </Link>
+          <span className="rounded-full border border-slate-200 bg-white px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-600">
+            RBAC + JWT token_version Enforced
+          </span>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-              Investigator Email
-            </label>
-            <input
-              type="email"
-              placeholder="lead@demo-forensics.local"
-              {...register('email')}
-              className="w-full border border-[#292936] bg-[#0B0B10] px-3 py-2 text-sm text-white outline-none focus:border-[#8B5CF6]"
-            />
-            {errors.email && <p className="mt-1 text-xs text-rose-400">{errors.email.message}</p>}
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-              Password
-            </label>
-            <input
-              type="password"
-              placeholder="••••••••"
-              {...register('password')}
-              className="w-full border border-[#292936] bg-[#0B0B10] px-3 py-2 text-sm text-white outline-none focus:border-[#8B5CF6]"
-            />
-            {errors.password && <p className="mt-1 text-xs text-rose-400">{errors.password.message}</p>}
-          </div>
-
-          {errorMsg && (
-            <div className="border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
-              {errorMsg}
+        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl lg:grid-cols-12">
+          {/* Left Obsidian + Violet 3D Security Core */}
+          <div className="bg-[#090912] p-5 text-white lg:col-span-6">
+            <Suspense
+              fallback={
+                <div className="flex h-[360px] items-center justify-center font-mono text-xs text-violet-200">
+                  Loading 3D Forensic Enclave...
+                </div>
+              }
+            >
+              <ThreeHeroCanvas className="border-none shadow-none" />
+            </Suspense>
+            <div className="mt-3 flex items-center justify-between border-t border-violet-500/20 pt-3 font-mono text-[10px] text-slate-300">
+              <span className="flex items-center gap-1.5">
+                <Lock className="h-3 w-3 text-violet-400" /> AES-256-GCM Vault Custody
+              </span>
+              <span className="text-emerald-300">Audit Chain Active</span>
             </div>
-          )}
+          </div>
 
-          <ActionButton type="submit" disabled={isSubmitting} className="w-full py-2.5">
-            {isSubmitting ? 'Authenticating...' : 'Enter Investigation Workspace'}
-          </ActionButton>
-        </form>
+          {/* Right Clean Light Enterprise Authentication Form */}
+          <div className="flex flex-col justify-center p-8 lg:col-span-6">
+            <div className="flex items-center gap-3 border-b border-slate-200 pb-5">
+              <img
+                src={sherlock3dImg}
+                alt="Agentic Sherlock AI 3D Emblem"
+                className="h-11 w-11 rounded-xl border border-violet-500/40 bg-[#090B16] object-cover shadow-sm"
+              />
+              <div>
+                <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
+                  Agentic Sherlock AI
+                </h1>
+                <p className="font-mono text-[11px] text-slate-500">
+                  Forensic Investigation Workspace Sign-In
+                </p>
+              </div>
+            </div>
 
-        <div className="mt-6 border-t border-[#292936] pt-4 text-[11px] text-[#A1A1AA]">
-          Authorized tenant investigators &amp; reviewers only. All access attempts are logged to the immutable case audit log.
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              <div>
+                <label htmlFor="email" className="mb-1.5 block font-mono text-[11px] font-semibold uppercase text-slate-600">
+                  Investigator Email
+                </label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="lead@acme-forensics.local"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="password" className="mb-1.5 block font-mono text-[11px] font-semibold uppercase text-slate-600">
+                  Passphrase
+                </label>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                />
+              </div>
+
+              {errorMsg && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                  {errorMsg}
+                </div>
+              )}
+
+              <ActionButton type="submit" disabled={isSubmitting} className="w-full py-3">
+                <ShieldCheck className="h-4 w-4" />
+                {isSubmitting ? 'Authenticating...' : 'Enter Investigation Workspace'}
+              </ActionButton>
+            </form>
+
+            <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[11px] text-slate-600">
+              Authorized tenant investigators &amp; reviewers only. Every sign-in and investigation event is
+              recorded to the tamper-evident case audit ledger.
+            </div>
+          </div>
         </div>
-      </div>
-
-      <div className="text-center font-mono text-[11px] text-[#6B6B7B]">
-        H-MACFR — From Evidence to Explanation
       </div>
     </div>
   )
 }
 
+export default LoginPage

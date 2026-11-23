@@ -40,9 +40,11 @@ class ExecutionState(str, Enum):
 
 
 class ScenarioType(str, Enum):
+    UNIDENTIFIED = "unidentified"
     PHISHING = "phishing"
     RANSOMWARE = "ransomware"
     UNAUTHORIZED_ACCESS = "unauthorized_access"
+    MIXED = "mixed"
     GENERAL = "general"
 
 
@@ -101,6 +103,7 @@ class User(Base):
     external_subject_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     mfa_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
@@ -118,8 +121,14 @@ class Case(Base):
     case_number: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    scenario_type: Mapped[ScenarioType] = mapped_column(SAEnum(ScenarioType, native_enum=False), default=ScenarioType.PHISHING, nullable=False)
+    scenario_type: Mapped[ScenarioType] = mapped_column(SAEnum(ScenarioType, native_enum=False), default=ScenarioType.UNIDENTIFIED, nullable=False)
     status: Mapped[str] = mapped_column(String(40), default="OPEN", nullable=False)
+    vault_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    vault_locked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    vault_locked_by_id: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    vault_unlock_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    identified_scenario_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    scenario_identification_rationale: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     selected_inference_provider: Mapped[InferenceProviderName] = mapped_column(
         SAEnum(InferenceProviderName, native_enum=False),
         default=InferenceProviderName.LOCAL_GPU,
@@ -170,6 +179,12 @@ class EvidenceItem(Base):
     format_validated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    additional_hashes: Mapped[dict[str, str]] = mapped_column(JSON, default=dict, nullable=False)
+    is_encrypted_at_rest: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    vault_key_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    wrapped_dek: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ciphertext_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    vault_hmac: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     original_storage_path: Mapped[str] = mapped_column(Text, nullable=False)
     working_copy_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     original_source_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -205,12 +220,14 @@ class CustodyEvent(Base):
 
 
 class AuditLog(Base):
-    """Tenant and platform security/investigative audit trail."""
+    """Tenant and platform security/investigative audit trail with per-org hash chaining."""
 
     __tablename__ = "audit_logs"
+    __table_args__ = (UniqueConstraint("organization_id", "sequence_number", name="uq_audit_org_seq"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     case_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
     actor_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     actor_role: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -219,6 +236,10 @@ class AuditLog(Base):
     resource_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     outcome: Mapped[str] = mapped_column(String(32), default="SUCCESS", nullable=False)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    previous_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="0" * 64)
+    row_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    hmac_signature: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    ledger_sync_state: Mapped[str] = mapped_column(String(32), nullable=False, default="SYNCED")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
@@ -291,6 +312,9 @@ class AgentExecution(Base):
     runtime_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     quantization: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     execution_id: Mapped[str] = mapped_column(String(64), default=_uuid, nullable=False)
+    investigation_run_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    evidence_version_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    batch_manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
     input_references: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     output_references: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
@@ -313,9 +337,13 @@ class CorrelationLink(Base):
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     source_artifact_id: Mapped[str] = mapped_column(ForeignKey("normalized_artifacts.id", ondelete="CASCADE"), nullable=False)
     target_artifact_id: Mapped[str] = mapped_column(ForeignKey("normalized_artifacts.id", ondelete="CASCADE"), nullable=False)
-    link_type: Mapped[str] = mapped_column(String(64), nullable=False)  # SHARED_DOMAIN | SHARED_IP | SHARED_HASH | PROCESS_LINEAGE | TEMPORAL_PROXIMITY
+    link_type: Mapped[str] = mapped_column(String(64), nullable=False)  # SHARED_DOMAIN | SHARED_IP | SHARED_HASH | PROCESS_LINEAGE | PERSISTENCE_TO_BINARY | SOCKET_TO_PROCESS | TEMPORAL_PROXIMITY
+    epistemic_label: Mapped[str] = mapped_column(String(40), default="AMBIGUOUS_UNKNOWN", nullable=False)
     causation_established: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    uncertainty_score: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    matching_method: Mapped[str] = mapped_column(String(64), default="UNSPECIFIED", nullable=False)
+    missing_factors: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
     supporting_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
@@ -377,8 +405,11 @@ class ReportSnapshot(Base):
     unreviewed_disclosure: Mapped[str] = mapped_column(Text, default="", nullable=False)
     report_format: Mapped[str] = mapped_column(String(32), default="json+pdf", nullable=False)
     report_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    json_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    pdf_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     json_path: Mapped[str] = mapped_column(Text, nullable=False)
     pdf_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    manifest_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     generated_by_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 

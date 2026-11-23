@@ -17,14 +17,19 @@ from app.models.entities import (
     NormalizedArtifactRecord,
     User,
 )
-from app.services.audit_service import record_audit_event
-from app.services.custody_service import compute_sha256
+from app.services.audit_service import record_audit_event, require_intact_audit_chain
+from app.services.custody_service import compute_sha256, verify_evidence_integrity
 from app.services.event_bus import event_bus
+from app.services.time_provenance import assess_timestamp_provenance
 
 # Ensure sibling forensic package is importable when backend starts standalone
 _FORENSIC_PKG_ROOT = Path(__file__).resolve().parents[3] / "forensic"
 if str(_FORENSIC_PKG_ROOT) not in sys.path:
     sys.path.insert(0, str(_FORENSIC_PKG_ROOT))
+
+import logging
+logging.getLogger("scapy.loading").setLevel(logging.ERROR)
+logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
 
 from sherlock_forensic.pipeline import ForensicExtractionPipeline  # noqa: E402
 from sherlock_forensic.schemas.artifact import ExtractionReport  # noqa: E402
@@ -109,11 +114,20 @@ def run_case_extraction(
             failed_items.append(f"{item.evidence_uid}: preserved original missing")
             continue
 
-        orig_sha = compute_sha256(orig_path)
-        if orig_sha != item.sha256:
-            item.integrity_verified = False
-            failed_items.append(f"{item.evidence_uid}: original SHA-256 mismatch")
-            continue
+        if item.is_encrypted_at_rest:
+            integrity = verify_evidence_integrity(db, evidence=item, actor=actor)
+            if not integrity.get("original_intact"):
+                item.integrity_verified = False
+                failed_items.append(
+                    f"{item.evidence_uid}: encrypted vault integrity check failed ({integrity.get('failure_reason') or 'hash mismatch'})"
+                )
+                continue
+        else:
+            orig_sha = compute_sha256(orig_path)
+            if orig_sha != item.sha256:
+                item.integrity_verified = False
+                failed_items.append(f"{item.evidence_uid}: original SHA-256 mismatch")
+                continue
 
         wc_path = Path(item.working_copy_path)
         if not wc_path.exists():
@@ -137,6 +151,17 @@ def run_case_extraction(
         reports.append(report)
 
         for art in report.artifacts:
+            art_payload = dict(art.payload or {})
+            verified_utc, time_prov, time_lims = assess_timestamp_provenance(
+                raw_timestamp=art_payload.get("raw_timestamp") or art.event_timestamp,
+                existing_event_dt=art.event_timestamp,
+                artifact_domain=art.artifact_domain,
+                artifact_type=art.artifact_type,
+                source_filename=art.source_filename,
+                payload=art_payload,
+            )
+            art_payload["_time_provenance"] = time_prov
+            combined_limitations = list(dict.fromkeys([*(art.limitations or []), *time_lims]))
             db.add(
                 NormalizedArtifactRecord(
                     id=str(uuid.uuid4()),
@@ -153,10 +178,10 @@ def run_case_extraction(
                     extractor_version=art.extractor_version,
                     extraction_timestamp=art.extraction_timestamp,
                     extraction_status=art.extraction_status,
-                    limitations=art.limitations,
-                    event_timestamp=art.event_timestamp,
+                    limitations=combined_limitations,
+                    event_timestamp=verified_utc,
                     summary=art.summary,
-                    payload=art.payload,
+                    payload=art_payload,
                 )
             )
             total_artifacts += 1

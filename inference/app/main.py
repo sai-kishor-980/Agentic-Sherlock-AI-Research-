@@ -1,3 +1,12 @@
+import sys
+from pathlib import Path
+
+_INFERENCE_DIR = Path(__file__).resolve().parents[1]
+_REPO_ROOT = _INFERENCE_DIR.parent
+for _p in (_REPO_ROOT, _INFERENCE_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
 from fastapi import FastAPI
 
 from inference.app.providers.colab_gpu import ColabGPUProvider
@@ -39,4 +48,10 @@ def list_adapters() -> dict:
 def generate(request: InferenceRequest) -> InferenceResponse:
     provider = get_provider(request.provider)
     return provider.generate(request)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("inference.app.main:app", host="0.0.0.0", port=8010, reload=True)
+
 

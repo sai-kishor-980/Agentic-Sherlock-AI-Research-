@@ -2,11 +2,23 @@
   "scenario": "ransomware",
   "expected_indicators": [
     "c2-keydrop.darknet.example",
-    "198.51.100.99"
+    "198.51.100.99",
+    "VMWARETRAY.EXE"
   ],
+  "negative_distractors": [
+    "benign-backup@safe-cloud.local",
+    "203.0.113.1",
+    "svchost_clean.exe"
+  ],
+  "expected_correlation_types": [
+    "DNS_QUERY_TO_HTTP_REQUEST",
+    "NETWORK_C2_TO_HOST_EXECUTION"
+  ],
+  "expected_contradictions": [],
   "in_scope_domains": [
     "network",
-    "registry"
+    "registry",
+    "disk"
   ],
   "out_of_scope_agents": [
     "memory_agent",

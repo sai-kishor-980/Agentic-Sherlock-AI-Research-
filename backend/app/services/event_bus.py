@@ -20,12 +20,15 @@ class CaseEventBus:
         subs = self._subscribers.get(case_id, [])
         self._subscribers[case_id] = [(lp, q) for lp, q in subs if q is not queue]
 
-    def publish(self, case_id: str, event_type: str, data: dict[str, Any]) -> None:
+    def publish(self, case_id: str, event_type: str | dict[str, Any], data: Any = None) -> None:
+        if isinstance(event_type, dict) and data is None:
+            data = event_type
+            event_type = str(data.get("event") or data.get("type") or "message")
         payload = {
-            "event": event_type,
+            "event": str(event_type),
             "case_id": case_id,
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "data": data,
+            "data": data if isinstance(data, dict) else {"payload": data},
         }
         for loop, queue in list(self._subscribers.get(case_id, [])):
             try:

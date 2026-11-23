@@ -24,6 +24,13 @@ class OrganizationRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class OrganizationUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    is_active: Optional[bool] = None
+    sso_enforced: Optional[bool] = None
+    mfa_required: Optional[bool] = None
+
+
 class UserCreate(BaseModel):
     organization_id: str
     email: str = Field(min_length=4, max_length=255)
@@ -44,9 +51,22 @@ class UserRead(BaseModel):
     is_active: bool
     auth_provider: str
     mfa_enabled: bool
+    token_version: int = 1
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class UserUpdate(BaseModel):
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    role: Optional[Role] = None
+    is_active: Optional[bool] = None
+    mfa_enabled: Optional[bool] = None
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class LoginRequest(BaseModel):

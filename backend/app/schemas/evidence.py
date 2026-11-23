@@ -39,6 +39,10 @@ class EvidenceRead(BaseModel):
     format_validated: bool
     file_size_bytes: int
     sha256: str
+    additional_hashes: dict[str, str] = Field(default_factory=dict)
+    is_encrypted_at_rest: bool = False
+    vault_key_id: Optional[str] = None
+    ciphertext_sha256: Optional[str] = None
     custody_status: str
     integrity_verified: bool
     examination_authorized: bool
@@ -57,5 +61,14 @@ class IntegrityCheckResponse(BaseModel):
     observed_working_sha256: Optional[str]
     original_intact: bool
     working_copy_intact: Optional[bool]
+    is_encrypted_at_rest: bool = False
+    vault_key_id: Optional[str] = None
+    expected_ciphertext_sha256: Optional[str] = None
+    observed_ciphertext_sha256: Optional[str] = None
+    ciphertext_intact: Optional[bool] = None
+    failure_reason: Optional[str] = None
     checked_at: datetime
 
+
+class VaultKeyRotateRequest(BaseModel):
+    target_key_id: Optional[str] = None

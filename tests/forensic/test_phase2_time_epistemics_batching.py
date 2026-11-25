@@ -451,7 +451,21 @@ def test_pre_sis_barrier_stale_conflict_and_force_partial_gate(tmp_path: Path):
         },
         input_references=[art.id],
         output_references=[ev.id],
-        structured_output={"deterministic_findings": [], "entities": []},
+        structured_output={
+            "deterministic_findings": [
+                {
+                    "finding_id": "find-partial-1",
+                    "title": "PowerShell Process Execution",
+                    "statement": "Observed execution of powershell.exe in security event log.",
+                    "supporting_artifact_ids": [art.id],
+                    "supporting_evidence_ids": [ev.id],
+                    "source_locator": "rec:1",
+                    "source_filename": "sec.evtx",
+                    "confidence": 1.0,
+                }
+            ],
+            "entities": [],
+        },
     )
     db.add(partial_exec)
     db.flush()

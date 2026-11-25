@@ -153,7 +153,22 @@ class ForensicExtractionPipeline:
         payload: dict[str, Any],
         event_timestamp: Optional[datetime] = None,
         limitations: Optional[list[str]] = None,
+        physical_locator: Optional[dict[str, Any]] = None,
     ) -> NormalizedArtifact:
+        p = dict(payload)
+        if physical_locator is not None:
+            p["_physical_locator"] = physical_locator
+        elif "_physical_locator" not in p:
+            p["_physical_locator"] = {
+                "grounding_tier": "LOGICAL_PROVENANCE_ONLY",
+                "parent_sha256": source_hash,
+                "record_id": locator,
+                "byte_offset": None,
+                "byte_length": None,
+                "source_byte_sha256": None,
+                "reason": "Structured forensic abstraction; logical provenance preserved.",
+            }
+
         return NormalizedArtifact(
             evidence_id=evidence_id,
             artifact_domain=domain,  # type: ignore[arg-type]
@@ -167,7 +182,7 @@ class ForensicExtractionPipeline:
             limitations=limitations or [],
             event_timestamp=event_timestamp,
             summary=summary,
-            payload=payload,
+            payload=p,
         )
 
     # ------------------------------------------------------------------
@@ -967,8 +982,38 @@ class ForensicExtractionPipeline:
         analyzed_dir = disk_out / "analyzed"
         analyzed_dir.mkdir(parents=True, exist_ok=True)
 
-        reader = ImageFactory.create(str(working_copy))
-        reader.open()
+        try:
+            reader = ImageFactory.create(str(working_copy))
+        except (ValueError, FileNotFoundError) as exc:
+            return ExtractionReport(
+                evidence_id=evidence_id,
+                evidence_type="disk",
+                source_filename=source_filename,
+                source_hash=source_hash,
+                status="FAILED",
+                artifacts=[],
+                limitations=[f"Unsupported or missing disk image format: {exc}"],
+                errors=[str(exc)],
+                statistics={"mountable_partitions": 0, "windows_partitions": 0, "extractor_runs": []},
+                raw_output_dir=str(disk_out),
+            )
+
+        try:
+            reader.open()
+        except (ValueError, RuntimeError, Exception) as exc:
+            return ExtractionReport(
+                evidence_id=evidence_id,
+                evidence_type="disk",
+                source_filename=source_filename,
+                source_hash=source_hash,
+                status="FAILED",
+                artifacts=[],
+                limitations=[f"Disk image open failed: {exc}"],
+                errors=[str(exc)],
+                statistics={"mountable_partitions": 0, "windows_partitions": 0, "extractor_runs": []},
+                raw_output_dir=str(disk_out),
+            )
+
         mountable_partitions = 0
         windows_partitions = 0
         raw_results: list[dict[str, Any]] = []
@@ -977,7 +1022,15 @@ class ForensicExtractionPipeline:
         non_win_limitations: list[str] = []
 
         try:
-            partitions = PartitionExtractor(reader).get_partitions()
+            try:
+                partitions = PartitionExtractor(reader).get_partitions()
+            except RuntimeError as exc:
+                errors.append(f"Partition enumeration failed: {exc}")
+                partitions = []
+            except Exception as exc:
+                errors.append(f"Unexpected partition error: {exc}")
+                partitions = []
+
             for partition in partitions:
                 try:
                     fs = FileSystem(reader, partition)
@@ -1044,7 +1097,10 @@ class ForensicExtractionPipeline:
                     except Exception as exc:
                         errors.append(f"{extractor.__class__.__name__}: {exc}")
         finally:
-            reader.close()
+            try:
+                reader.close()
+            except Exception:
+                pass
 
         # Run prot1-main analyzers on extracted directories
         analyzer_specs = [
@@ -1096,11 +1152,12 @@ class ForensicExtractionPipeline:
         if windows_partitions == 0 and not non_win_artifacts:
             all_limitations.append("No Windows partition (/Windows) or mountable directory entries found in disk image.")
 
-        status: ExtractionStatus = (
-            "COMPLETED_WITH_LIMITATIONS"
-            if all_artifacts and (all_limitations or errors)
-            else ("COMPLETED" if all_artifacts else ("INSUFFICIENT_EVIDENCE" if mountable_partitions == 0 else "FAILED"))
-        )
+        if not all_artifacts:
+            status: ExtractionStatus = "FAILED" if (errors or mountable_partitions == 0) else "INSUFFICIENT_EVIDENCE"
+        elif all_limitations or errors:
+            status: ExtractionStatus = "COMPLETED_WITH_LIMITATIONS"
+        else:
+            status: ExtractionStatus = "COMPLETED"
         return ExtractionReport(
             evidence_id=evidence_id,
             evidence_type="disk",

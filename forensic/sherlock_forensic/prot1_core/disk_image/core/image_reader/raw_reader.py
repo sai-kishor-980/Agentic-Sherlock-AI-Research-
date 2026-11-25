@@ -32,8 +32,18 @@ class RawImageReader(BaseImageReader):
                 f"Disk image not found: {self.image_path}"
             )
 
-        self._img_info = pytsk3.Img_Info(self.image_path)
-        return self._img_info
+        if os.path.getsize(self.image_path) == 0:
+            raise ValueError(
+                f"Disk image is empty (0 bytes): {self.image_path}"
+            )
+
+        try:
+            self._img_info = pytsk3.Img_Info(self.image_path)
+            return self._img_info
+        except Exception as exc:
+            raise RuntimeError(
+                f"Corrupted or invalid raw image binary: {exc}"
+            ) from exc
 
     def close(self):
         """
@@ -62,10 +72,10 @@ class RawImageReader(BaseImageReader):
 
         try:
             return pytsk3.Volume_Info(self._img_info)
-        except IOError as e:
+        except (IOError, RuntimeError, Exception) as e:
             raise RuntimeError(
                 f"Unable to read partition table: {e}"
-            )
+            ) from e
 
     @classmethod
     def supports(cls, image_path: str) -> bool:

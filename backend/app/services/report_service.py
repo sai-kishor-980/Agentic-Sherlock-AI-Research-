@@ -150,6 +150,7 @@ def generate_immutable_report(
             "verified_at": audit_verification["verified_at"],
         },
         "state": sis.state_payload,
+        "governance_metrics": sis.state_payload.get("governance_metrics", {}),
         "xai_trace": sis.xai_trace,
         "challenges": [
             {

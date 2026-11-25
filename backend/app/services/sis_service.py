@@ -156,6 +156,146 @@ def validate_pre_sis_barrier(
     }
 
 
+def evaluate_finding_reference_and_claim_governance(
+    db: Session,
+    *,
+    case: Case,
+    findings: list[dict[str, Any]],
+    claims: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """
+    Evaluate runtime finding-reference validity (Gamma_ref >= 0.95) and unsupported-claim
+    rate (Gamma_unsup <= 0.05) with strict cross-case and cross-tenant reference isolation.
+    """
+    # 1. Fetch all valid artifact and evidence IDs belonging strictly to this case & organization
+    valid_artifact_ids = set(
+        db.execute(
+            select(NormalizedArtifactRecord.id).where(
+                NormalizedArtifactRecord.case_id == case.id,
+                NormalizedArtifactRecord.organization_id == case.organization_id,
+            )
+        )
+        .scalars()
+        .all()
+    )
+    valid_evidence_ids = set(
+        db.execute(
+            select(EvidenceItem.id).where(
+                EvidenceItem.case_id == case.id,
+                EvidenceItem.organization_id == case.organization_id,
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    all_known_artifact_ids = set(db.execute(select(NormalizedArtifactRecord.id)).scalars().all())
+    all_known_evidence_ids = set(db.execute(select(EvidenceItem.id)).scalars().all())
+
+    # 2. Evaluate Finding Reference Validity (Gamma_ref)
+    total_findings = len(findings)
+    valid_findings_count = 0
+    invalid_findings: list[dict[str, Any]] = []
+    cross_case_violations: list[str] = []
+
+    for f in findings:
+        fid = str(f.get("finding_id", "unknown"))
+        supp_arts = f.get("supporting_artifact_ids") or []
+        supp_evs = f.get("supporting_evidence_ids") or []
+        has_locator = bool(f.get("source_locator"))
+
+        if not supp_arts and not supp_evs:
+            invalid_findings.append({"finding_id": fid, "reason": "NO_REFERENCES"})
+            continue
+
+        art_valid = True
+        for aid in supp_arts:
+            aid_str = str(aid)
+            if aid_str not in valid_artifact_ids:
+                art_valid = False
+                if aid_str in all_known_artifact_ids:
+                    cross_case_violations.append(f"Finding {fid} references cross-case/cross-tenant artifact {aid_str}")
+                else:
+                    invalid_findings.append({"finding_id": fid, "reason": f"NONEXISTENT_ARTIFACT_{aid_str}"})
+
+        ev_valid = True
+        for eid in supp_evs:
+            eid_str = str(eid)
+            if eid_str not in valid_evidence_ids:
+                ev_valid = False
+                if eid_str in all_known_evidence_ids:
+                    cross_case_violations.append(f"Finding {fid} references cross-case/cross-tenant evidence {eid_str}")
+                else:
+                    invalid_findings.append({"finding_id": fid, "reason": f"NONEXISTENT_EVIDENCE_{eid_str}"})
+
+        if art_valid and ev_valid and has_locator:
+            valid_findings_count += 1
+        elif not art_valid or not ev_valid:
+            if not any(entry.get("finding_id") == fid for entry in invalid_findings):
+                invalid_findings.append({"finding_id": fid, "reason": "INVALID_REFERENCE"})
+        elif not has_locator:
+            invalid_findings.append({"finding_id": fid, "reason": "MISSING_SOURCE_LOCATOR"})
+
+    if total_findings == 0:
+        gamma_ref = 0.0
+        ref_status = "NO_EVALUATION_INPUTS"
+    else:
+        gamma_ref = round(valid_findings_count / total_findings, 4)
+        ref_status = "PASSED" if gamma_ref >= 0.95 and not cross_case_violations else "FAILED"
+
+    # 3. Evaluate Unsupported Claims (Gamma_unsup)
+    total_claims = len(claims)
+    unsupported_claims_count = 0
+    unsupported_claims_list: list[dict[str, Any]] = []
+
+    for c in claims:
+        cid = str(c.get("claim_id", "unknown"))
+        c_arts = c.get("supporting_artifact_ids") or []
+        c_evs = c.get("supporting_evidence_ids") or []
+
+        if not c_evs and not c_arts:
+            unsupported_claims_count += 1
+            unsupported_claims_list.append({"claim_id": cid, "reason": "NO_EVIDENCE_REFERENCES"})
+            continue
+
+        valid_claim_refs = all(str(aid) in valid_artifact_ids for aid in c_arts) and all(str(eid) in valid_evidence_ids for eid in c_evs)
+        if not valid_claim_refs:
+            unsupported_claims_count += 1
+            unsupported_claims_list.append({"claim_id": cid, "reason": "INVALID_OR_CROSS_CASE_REFERENCES"})
+
+    if total_claims == 0:
+        gamma_unsup = 1.0
+        unsup_status = "NO_EVALUATION_INPUTS"
+    else:
+        gamma_unsup = round(unsupported_claims_count / total_claims, 4)
+        unsup_status = "PASSED" if gamma_unsup <= 0.05 and not cross_case_violations else "FAILED"
+
+    passed_all = (
+        total_findings > 0
+        and total_claims > 0
+        and gamma_ref >= 0.95
+        and gamma_unsup <= 0.05
+        and not cross_case_violations
+    )
+
+    return {
+        "gamma_ref": gamma_ref,
+        "gamma_unsup": gamma_unsup,
+        "gamma_ref_threshold": 0.95,
+        "gamma_unsup_threshold": 0.05,
+        "total_findings": total_findings,
+        "valid_findings": valid_findings_count,
+        "invalid_findings": invalid_findings,
+        "total_claims": total_claims,
+        "unsupported_claims_count": unsupported_claims_count,
+        "unsupported_claims": unsupported_claims_list,
+        "cross_case_violations": cross_case_violations,
+        "reference_governance_status": ref_status,
+        "unsupported_claim_governance_status": unsup_status,
+        "governance_gates_passed": bool(passed_all),
+    }
+
+
 def build_new_sis_version(
     db: Session,
     *,
@@ -458,6 +598,13 @@ def build_new_sis_version(
 
     audit_check = verify_audit_chain(db, organization_id=case.organization_id, check_ledger_file=True)
 
+    governance_metrics = evaluate_finding_reference_and_claim_governance(
+        db,
+        case=case,
+        findings=findings,
+        claims=xai_claims,
+    )
+
     state_payload: dict[str, Any] = {
         "case": {
             "id": case.id,
@@ -469,6 +616,7 @@ def build_new_sis_version(
         "evidence_version_hash": barrier_info["evidence_version_hash"],
         "barrier_status": barrier_info["barrier_status"],
         "barrier_warnings": barrier_info["barrier_warnings"],
+        "governance_metrics": governance_metrics,
         "observation_accounting_summary": barrier_info["observation_accounting_summary"],
         "timestamp_provenance_summary": {
             "anchored_utc_count": len(timeline),
@@ -679,6 +827,39 @@ def approve_sis_version(
             },
         )
 
+    # Runtime Governance Gate (Gamma_ref >= 0.95 and Gamma_unsup <= 0.05)
+    gov = (sis.state_payload or {}).get("governance_metrics") or {}
+    if not gov.get("governance_gates_passed", False):
+        record_audit_event(
+            db,
+            organization_id=sis.organization_id,
+            case_id=sis.case_id,
+            actor_id=actor.id,
+            actor_role=actor.role.value,
+            action="sis.approve.blocked_by_governance",
+            resource_type="sis_version",
+            resource_id=sis.id,
+            metadata={
+                "version_number": sis.version_number,
+                "gamma_ref": gov.get("gamma_ref"),
+                "gamma_unsup": gov.get("gamma_unsup"),
+                "cross_case_violations": len(gov.get("cross_case_violations", [])),
+                "reason": "Governance threshold violation: Gamma_ref < 0.95, Gamma_unsup > 0.05, or cross-case reference detected",
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "GOVERNANCE_GATE_VIOLATION",
+                "message": (
+                    f"Runtime governance validation failed: Gamma_ref={gov.get('gamma_ref', 0.0)} (required >= 0.95), "
+                    f"Gamma_unsup={gov.get('gamma_unsup', 1.0)} (required <= 0.05). "
+                    f"Cross-case violations: {len(gov.get('cross_case_violations', []))}."
+                ),
+                "governance_metrics": gov,
+            },
+        )
+
     sis.status = SISStatus.APPROVED
     sis.approved_by_id = actor.id
     sis.approved_at = datetime.now(timezone.utc)
@@ -696,6 +877,11 @@ def approve_sis_version(
             "snapshot_hash": sis.snapshot_hash,
             "barrier_status": barrier_status,
             "force_partial_attested": bool(force_partial and barrier_status == "BARRIER_INCOMPLETE"),
+            "governance_metrics": {
+                "gamma_ref": gov.get("gamma_ref"),
+                "gamma_unsup": gov.get("gamma_unsup"),
+                "governance_gates_passed": True,
+            },
         },
     )
     db.flush()

@@ -227,3 +227,60 @@ def test_unknown_and_missing_evidence_honest_failure(tmp_path: Path):
         output_root=tmp_path / "out_missing",
     )
     assert report_missing.status == "FAILED"
+
+
+def test_disk_extraction_empty_raw_image(tmp_path: Path):
+    empty_file = tmp_path / "empty_disk.bin"
+    empty_file.write_bytes(b"")
+    sha = hashlib.sha256(b"").hexdigest()
+
+    report = ForensicExtractionPipeline().extract(
+        evidence_id="ev-empty-disk",
+        working_copy_path=empty_file,
+        source_filename=empty_file.name,
+        source_hash=sha,
+        output_root=tmp_path / "out_empty_disk",
+    )
+    assert report.evidence_type == "disk"
+    assert report.status == "FAILED"
+    assert len(report.artifacts) == 0
+    assert len(report.errors) >= 1
+    assert any("empty" in e.lower() for e in report.errors)
+
+
+def test_disk_extraction_corrupted_raw_binary(tmp_path: Path):
+    corrupt_file = tmp_path / "corrupt_disk.raw"
+    corrupt_file.write_bytes(b"GARBAGE_RANDOM_CORRUPT_BYTES_NOT_A_FILESYSTEM" * 20)
+    sha = hashlib.sha256(corrupt_file.read_bytes()).hexdigest()
+
+    report = ForensicExtractionPipeline().extract(
+        evidence_id="ev-corrupt-disk",
+        working_copy_path=corrupt_file,
+        source_filename=corrupt_file.name,
+        source_hash=sha,
+        output_root=tmp_path / "out_corrupt_disk",
+    )
+    assert report.evidence_type == "disk"
+    assert report.status == "FAILED"
+    assert len(report.artifacts) == 0
+    assert len(report.errors) >= 1
+
+
+def test_disk_extraction_invalid_partition_table(tmp_path: Path):
+    fake_mbr = tmp_path / "invalid_mbr.dd"
+    fake_mbr.write_bytes(b"\x00" * 510 + b"\x55\xaa")
+    sha = hashlib.sha256(fake_mbr.read_bytes()).hexdigest()
+
+    report = ForensicExtractionPipeline().extract(
+        evidence_id="ev-invalid-mbr",
+        working_copy_path=fake_mbr,
+        source_filename=fake_mbr.name,
+        source_hash=sha,
+        output_root=tmp_path / "out_invalid_mbr",
+    )
+    assert report.evidence_type == "disk"
+    assert report.status == "FAILED"
+    assert len(report.artifacts) == 0
+    assert len(report.errors) >= 1
+    assert any("partition" in e.lower() for e in report.errors)
+

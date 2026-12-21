@@ -52,6 +52,10 @@ class InferenceProviderName(str, Enum):
     LOCAL_GPU = "local_gpu"
     COLAB_GPU = "colab_gpu"
     PROD_GPU = "prod_gpu"
+    GOOGLE_AI_STUDIO = "google_ai_studio"
+    NVIDIA_NIM = "nvidia_nim"
+    XAI_GROK = "xai_grok"
+    GROQ = "groq"
 
 
 class SISStatus(str, Enum):

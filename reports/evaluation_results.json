@@ -1,0 +1,165 @@
+{
+  "phishing_sample": {
+    "case_number": "CASE-EVAL-PHISH",
+    "scenario": "phishing_sample",
+    "evidence_count": 4,
+    "extraction_status": "COMPLETED",
+    "artifact_count": 19,
+    "correlation_count": 13,
+    "generated_correlation_types": [
+      "DNS_QUERY_TO_HTTP_REQUEST",
+      "EMAIL_URL_TO_NETWORK",
+      "SHARED_HASH",
+      "TEMPORAL_PROXIMITY"
+    ],
+    "graph_nodes": 34,
+    "graph_edges": 60,
+    "confusion_matrix_indicators": {
+      "TP": 4,
+      "FP": 0,
+      "TN": 3,
+      "FN": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "accuracy": 1.0
+    },
+    "confusion_matrix_correlations": {
+      "TP": 3,
+      "FP": 0,
+      "TN": 10,
+      "FN": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "matched": [
+        "EMAIL_URL_TO_NETWORK",
+        "DNS_QUERY_TO_HTTP_REQUEST",
+        "SHARED_HASH"
+      ]
+    },
+    "traceability": {
+      "total_findings": 19,
+      "valid_reference_rate": 1.0,
+      "locator_provenance_rate": 1.0,
+      "unsupported_claim_rate": 0.0
+    },
+    "epistemic_integrity": {
+      "causality_invariant_preserved": true,
+      "out_of_scope_honesty_passed": true
+    },
+    "evidence_gaps_count": 2,
+    "uncertainty_count": 5,
+    "unresolved_timestamps_count": 1,
+    "approved_report_pdf_exists": true,
+    "indicator_recall": 1.0,
+    "out_of_scope_honesty_passed": true,
+    "unsupported_conclusion_rate": 0.0
+  },
+  "ransomware_sample": {
+    "case_number": "CASE-EVAL-RANSOM",
+    "scenario": "ransomware_sample",
+    "evidence_count": 3,
+    "extraction_status": "COMPLETED",
+    "artifact_count": 6,
+    "correlation_count": 4,
+    "generated_correlation_types": [
+      "DNS_QUERY_TO_HTTP_REQUEST",
+      "NETWORK_C2_TO_HOST_EXECUTION"
+    ],
+    "graph_nodes": 15,
+    "graph_edges": 24,
+    "confusion_matrix_indicators": {
+      "TP": 3,
+      "FP": 0,
+      "TN": 3,
+      "FN": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "accuracy": 1.0
+    },
+    "confusion_matrix_correlations": {
+      "TP": 2,
+      "FP": 0,
+      "TN": 11,
+      "FN": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "matched": [
+        "DNS_QUERY_TO_HTTP_REQUEST",
+        "NETWORK_C2_TO_HOST_EXECUTION"
+      ]
+    },
+    "traceability": {
+      "total_findings": 4,
+      "valid_reference_rate": 1.0,
+      "locator_provenance_rate": 1.0,
+      "unsupported_claim_rate": 0.0
+    },
+    "epistemic_integrity": {
+      "causality_invariant_preserved": true,
+      "out_of_scope_honesty_passed": true
+    },
+    "evidence_gaps_count": 3,
+    "uncertainty_count": 6,
+    "unresolved_timestamps_count": 3,
+    "approved_report_pdf_exists": true,
+    "indicator_recall": 1.0,
+    "out_of_scope_honesty_passed": true,
+    "unsupported_conclusion_rate": 0.0
+  },
+  "unauthorized_access_sample": {
+    "case_number": "CASE-EVAL-UNAUTH",
+    "scenario": "unauthorized_access_sample",
+    "evidence_count": 3,
+    "extraction_status": "COMPLETED",
+    "artifact_count": 13,
+    "correlation_count": 11,
+    "generated_correlation_types": [
+      "NETWORK_TUNNEL_TO_LOGON"
+    ],
+    "graph_nodes": 21,
+    "graph_edges": 34,
+    "confusion_matrix_indicators": {
+      "TP": 3,
+      "FP": 0,
+      "TN": 3,
+      "FN": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "accuracy": 1.0
+    },
+    "confusion_matrix_correlations": {
+      "TP": 1,
+      "FP": 0,
+      "TN": 12,
+      "FN": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "matched": [
+        "NETWORK_TUNNEL_TO_LOGON"
+      ]
+    },
+    "traceability": {
+      "total_findings": 13,
+      "valid_reference_rate": 1.0,
+      "locator_provenance_rate": 1.0,
+      "unsupported_claim_rate": 0.0
+    },
+    "epistemic_integrity": {
+      "causality_invariant_preserved": true,
+      "out_of_scope_honesty_passed": true
+    },
+    "evidence_gaps_count": 4,
+    "uncertainty_count": 7,
+    "unresolved_timestamps_count": 0,
+    "approved_report_pdf_exists": true,
+    "indicator_recall": 1.0,
+    "out_of_scope_honesty_passed": true,
+    "unsupported_conclusion_rate": 0.0
+  }
+}

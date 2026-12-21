@@ -76,7 +76,8 @@ desktop/src-tauri/gen/
 storage/
 backend/storage/
 data/
-reports/
+reports/*
+!reports/*.json
 scratch/
 scratch_eval/
 *.db

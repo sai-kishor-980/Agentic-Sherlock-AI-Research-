@@ -15,6 +15,12 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from inference.app.providers.base import extract_json_object  # noqa: E402
 from inference.app.providers.colab_gpu import ColabGPUProvider  # noqa: E402
+from inference.app.providers.external_apis import (  # noqa: E402
+    GoogleAIStudioProvider,
+    GroqProvider,
+    NvidiaNIMProvider,
+    XAIGrokProvider,
+)
 from inference.app.providers.local_gpu import LocalGPUProvider, _ADAPTER_CONFIG  # noqa: E402
 from inference.app.providers.prod_gpu import ProdGPUProvider  # noqa: E402
 from inference.app.schemas import InferenceRequest, InferenceResponse, ProviderStatus  # noqa: E402
@@ -50,7 +56,38 @@ class InferenceGateway:
             base_url=self.settings.inference_prod_gpu_url,
             timeout_seconds=self.settings.inference_request_timeout_seconds,
         ).status()
-        return [s.model_dump() for s in (local_status, colab_status, prod_status)]
+        gemini_status = GoogleAIStudioProvider(
+            api_key=self.settings.gemini_api_key or None,
+            model_id=self.settings.google_ai_studio_model,
+            timeout_seconds=self.settings.inference_request_timeout_seconds,
+        ).status()
+        nvidia_status = NvidiaNIMProvider(
+            api_key=self.settings.nvidia_api_key or None,
+            model_id=self.settings.nvidia_nim_model,
+            timeout_seconds=self.settings.inference_request_timeout_seconds,
+        ).status()
+        grok_status = XAIGrokProvider(
+            api_key=self.settings.xai_api_key or None,
+            model_id=self.settings.xai_grok_model,
+            timeout_seconds=self.settings.inference_request_timeout_seconds,
+        ).status()
+        groq_status = GroqProvider(
+            api_key=self.settings.groq_api_key or None,
+            model_id=self.settings.groq_model,
+            timeout_seconds=self.settings.inference_request_timeout_seconds,
+        ).status()
+        return [
+            s.model_dump()
+            for s in (
+                local_status,
+                colab_status,
+                prod_status,
+                gemini_status,
+                nvidia_status,
+                grok_status,
+                groq_status,
+            )
+        ]
 
     def invoke(
         self,
@@ -96,6 +133,34 @@ class InferenceGateway:
         if pname == "prod_gpu":
             return ProdGPUProvider(
                 base_url=self.settings.inference_prod_gpu_url,
+                timeout_seconds=self.settings.inference_request_timeout_seconds,
+            ).generate(req)
+
+        if pname == "google_ai_studio":
+            return GoogleAIStudioProvider(
+                api_key=self.settings.gemini_api_key or None,
+                model_id=self.settings.google_ai_studio_model,
+                timeout_seconds=self.settings.inference_request_timeout_seconds,
+            ).generate(req)
+
+        if pname == "nvidia_nim":
+            return NvidiaNIMProvider(
+                api_key=self.settings.nvidia_api_key or None,
+                model_id=self.settings.nvidia_nim_model,
+                timeout_seconds=self.settings.inference_request_timeout_seconds,
+            ).generate(req)
+
+        if pname == "xai_grok":
+            return XAIGrokProvider(
+                api_key=self.settings.xai_api_key or None,
+                model_id=self.settings.xai_grok_model,
+                timeout_seconds=self.settings.inference_request_timeout_seconds,
+            ).generate(req)
+
+        if pname == "groq":
+            return GroqProvider(
+                api_key=self.settings.groq_api_key or None,
+                model_id=self.settings.groq_model,
                 timeout_seconds=self.settings.inference_request_timeout_seconds,
             ).generate(req)
 

@@ -33,6 +33,32 @@ def extract_json_object(text: str) -> Optional[dict[str, Any]]:
     return None
 
 
+def validate_forensic_json_schema(parsed: Optional[dict[str, Any]]) -> tuple[bool, Optional[str]]:
+    """
+    Validate parsed forensic agent JSON against the required output contract:
+    {findings: [{summary: str, artifact_ids|artifact_id}], unknowns: [str]}.
+    Rejects malformed structures rather than silently accepting arbitrary dicts.
+    """
+    if not isinstance(parsed, dict):
+        return False, "Response is not a JSON object."
+    findings = parsed.get("findings")
+    if not isinstance(findings, list):
+        return False, "Missing or non-list 'findings' field."
+    for idx, item in enumerate(findings):
+        if not isinstance(item, dict):
+            return False, f"findings[{idx}] is not an object."
+        summary = item.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            return False, f"findings[{idx}] missing non-empty string 'summary'."
+        has_ids = isinstance(item.get("artifact_ids"), list) or isinstance(item.get("artifact_id"), str)
+        if not has_ids:
+            return False, f"findings[{idx}] missing 'artifact_ids' list or 'artifact_id' string."
+    unknowns = parsed.get("unknowns")
+    if unknowns is not None and not isinstance(unknowns, list):
+        return False, "'unknowns' must be a list when present."
+    return True, None
+
+
 class BaseInferenceProvider(ABC):
     """Explicit, non-substituting inference provider contract."""
 
@@ -45,4 +71,3 @@ class BaseInferenceProvider(ABC):
     @abstractmethod
     def generate(self, request: InferenceRequest) -> InferenceResponse:
         raise NotImplementedError
-

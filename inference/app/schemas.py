@@ -3,7 +3,15 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-ProviderName = Literal["local_gpu", "colab_gpu", "prod_gpu"]
+ProviderName = Literal[
+    "local_gpu",
+    "colab_gpu",
+    "prod_gpu",
+    "google_ai_studio",
+    "nvidia_nim",
+    "xai_grok",
+    "groq",
+]
 AdapterKey = Literal["network", "memory", "disk", "logs", "registry", "base_cybersecurity"]
 
 
@@ -33,6 +41,7 @@ class InferenceResponse(BaseModel):
     structured_json: Optional[dict[str, Any]] = None
     failure_details: Optional[str] = None
     latency_ms: float = 0.0
+    provenance: dict[str, Any] = Field(default_factory=dict)
     completed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

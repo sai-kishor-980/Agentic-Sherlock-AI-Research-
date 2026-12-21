@@ -1,0 +1,18 @@
+{
+  "generated_at": "2026-12-19T08:10:30.059544+00:00",
+  "mode": "robustness",
+  "robustness_suite": {
+    "insufficient_or_corrupt_evidence": {
+      "extraction_reports": [
+        "FAILED"
+      ],
+      "correlations_fabricated": 0,
+      "evidence_gaps_reported": 6,
+      "passed": true
+    },
+    "hallucinated_reference_blocking": {
+      "blocked_by_governance": true,
+      "passed": true
+    }
+  }
+}

@@ -73,6 +73,16 @@ class Settings(BaseSettings):
     inference_prod_gpu_url: str = ""
     inference_request_timeout_seconds: int = 120
 
+    # External LLM API Providers (opt-in; requires remote_transfer_authorized=True)
+    gemini_api_key: str = ""
+    google_ai_studio_model: str = "gemini-3.5-flash-lite"
+    nvidia_api_key: str = ""
+    nvidia_nim_model: str = "qwen/qwen4-35b-a3b"
+    xai_api_key: str = ""
+    xai_grok_model: str = "grok-3-mini"
+    groq_api_key: str = ""
+    groq_model: str = "qwen/qwen3.8-27b"
+
     model_adapters_root: Path = PROJECT_ROOT / "models" / "adapters"
     model_registry_path: Path = PROJECT_ROOT / "models" / "registry" / "adapters.json"
     qwen3_base_model: str = "Qwen/Qwen3-8B"
